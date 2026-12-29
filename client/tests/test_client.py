@@ -114,8 +114,7 @@ def test_sse_parser_handles_split_utf8_and_partial_frames():
     ]
 
 
-@pytest.mark.parametrize("floating", [False, True])
-def test_window_sends_nine_screenshots_and_displays_deltas_before_done(qt_app, tmp_path, floating):
+def test_window_sends_nine_screenshots_and_displays_deltas_before_done(qt_app, tmp_path):
     release = Event()
     received = []
 
@@ -147,10 +146,9 @@ def test_window_sends_nine_screenshots_and_displays_deltas_before_done(qt_app, t
     thread.start()
     service = SolveClient(f"http://127.0.0.1:{server.server_port}")
     window = MainWindow(service, tmp_path / "settings.json")
-    window.set_floating(floating)
     window.show()
     try:
-        wait_until(lambda: window.health_label.text() == "服务在线")
+        wait_until(lambda: window.dock.more.toolTip().startswith("服务在线 ·"))
         for _ in range(9):
             window.tray.add(shot())
         assert not window.full_button.isEnabled()
@@ -174,12 +172,29 @@ def test_window_sends_nine_screenshots_and_displays_deltas_before_done(qt_app, t
         thread.join(timeout=2)
 
 
-def test_floating_session_survives_switch_and_preserves_code(qt_app, tmp_path, monkeypatch):
+def test_floating_toolbar_is_the_only_window_layout(qt_app, tmp_path, monkeypatch):
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), tmp_path / "settings.json")
+    window.show()
+    try:
+        assert window.centralWidget() is window.dock
+        assert window.windowFlags() & Qt.WindowType.FramelessWindowHint
+        assert [a.text() for a in window.dock.more.menu().actions()] == ["模型与快捷键设置", "重新开始"]
+        opened = []
+        monkeypatch.setattr(SettingsDialog, "exec", lambda dialog: opened.append(dialog))
+        window.dock.settings.trigger()
+        assert len(opened) == 1
+        window._queue_capture(shot())
+        window.dock.reset.trigger()
+        assert window.tray.count == 0 and window.dock.isVisible()
+    finally:
+        window.close()
+
+
+def test_floating_session_preserves_code_and_draft(qt_app, tmp_path, monkeypatch):
     service = SolveClient("http://127.0.0.1:1")
     calls = []
     monkeypatch.setattr(service, "submit", lambda images, fields: calls.append((images, fields)))
     window = MainWindow(service, tmp_path / "settings.json")
-    window.set_floating(True)
     window.show()
     try:
         wait_until(lambda: window.height() < 110)
@@ -208,10 +223,9 @@ def test_floating_session_survives_switch_and_preserves_code(qt_app, tmp_path, m
             window.copy_code.click()
             assert qt_app.clipboard().text() == code
         window.followup_input.setText("换个思路")
-        window.dock.more.menu().actions()[-1].trigger()
-        assert window.home.isVisible() and window.tray.list.isWrapping()
+        window.dock.options.click()
         assert window.instructions.isVisible() and window.tray.count == 2
-        window.float_button.click()
+        window.dock.options.click()
         assert window.dock.isVisible() and window.answer.source == raw
         assert window.dock.actions.count() == 4
         QTest.keyClick(window.followup_input, Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
@@ -225,7 +239,6 @@ def test_floating_session_survives_switch_and_preserves_code(qt_app, tmp_path, m
 def test_fold_hides_every_panel_through_stream_and_preserves_session(qt_app, tmp_path):
     service = SolveClient("http://127.0.0.1:1")
     window = MainWindow(service, tmp_path / "settings.json")
-    window.set_floating(True)
     window.show()
     try:
         wait_until(lambda: window.height() < 100)
@@ -281,7 +294,6 @@ def test_drag_dock_and_keep_answer_size_during_stream_and_reopen(qt_app, tmp_pat
 
     path = tmp_path / "settings.json"
     window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
-    window.set_floating(True)
     window.show()
     try:
         wait_until(lambda: window.height() < 100)
@@ -311,7 +323,6 @@ def test_drag_dock_and_keep_answer_size_during_stream_and_reopen(qt_app, tmp_pat
         window.close()
 
     reopened = MainWindow(SolveClient("http://127.0.0.1:1"), path)
-    reopened.set_floating(True)
     reopened.show()
     try:
         reopened._set_solving(True)
@@ -387,7 +398,6 @@ def test_capture_exclusion_follows_visible_windows_and_reopens(qt_app, tmp_path,
     monkeypatch.setattr(ui, "supports_capture_exclusion", lambda: True)
     monkeypatch.setattr(ui, "set_capture_exclusion", lambda widget, enabled: calls.update({widget: enabled}))
     window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
-    window.set_floating(True)
     window.show()
     try:
         assert not window.privacy_toggle.isChecked() and not calls
@@ -405,7 +415,6 @@ def test_capture_exclusion_follows_visible_windows_and_reopens(qt_app, tmp_path,
         overlay.show()
         assert calls[overlay]
         overlay.reject()
-        window.set_floating(False)
         assert window.privacy_toggle.isChecked() and window.tray.count == 1
     finally:
         window.close()
@@ -449,7 +458,6 @@ def test_capture_exclusion_failure_does_not_claim_success(qt_app, tmp_path, monk
 def test_theme_picker_keeps_text_opaque_and_syncs_with_settings(qt_app, tmp_path):
     path = tmp_path / "settings.json"
     window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
-    window.set_floating(True)
     window.show()
     try:
         window.dock.options.click()
@@ -484,16 +492,14 @@ def test_theme_picker_keeps_text_opaque_and_syncs_with_settings(qt_app, tmp_path
         dialog.theme.setCurrentIndex(dialog.theme.findData("transparent-white"))
         dialog.accept()
         assert picker.buttons["transparent-white"].isChecked()
-        window.set_floating(False)
         assert picker.isVisible() and window.prefs.theme == "transparent-white"
     finally:
         window.close()
 
 
-def test_shared_capture_mode_on_dock_and_workspace(qt_app, tmp_path, monkeypatch):
+def test_shared_capture_mode_on_floating_toolbar(qt_app, tmp_path, monkeypatch):
     path = tmp_path / "settings.json"
     window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
-    window.set_floating(True)
     window.show()
     captures = []
     monkeypatch.setattr(window.capture, "start", lambda screen, region: captures.append(region))
@@ -510,12 +516,12 @@ def test_shared_capture_mode_on_dock_and_workspace(qt_app, tmp_path, monkeypatch
         window.dock.options.click()
         QTest.keyClick(window.area_button, Qt.Key.Key_H, ctrl)
         window.full_button.click()
-        window.set_floating(False)
+        window.dock.options.click()
         assert window.screenshot_mode.currentText() == "局部截图"
-        QTest.keyClick(window.answer, Qt.Key.Key_H, ctrl)
+        QTest.keyClick(window.area_button, Qt.Key.Key_H, ctrl)
         window.screenshot_mode.setCurrentText("全屏截图")
         window.area_button.click()
-        QTest.keyClick(window.answer, Qt.Key.Key_H, ctrl)
+        QTest.keyClick(window.full_button, Qt.Key.Key_H, ctrl)
         assert captures == [False, True, False, True, True, False]
         assert Preferences.load(path).screenshot_mode == "fullscreen"
     finally:
@@ -530,13 +536,14 @@ def test_settings_capture_rebind_conflict_restore_and_cancel(qt_app, tmp_path, m
     monkeypatch.setattr(window.capture, "start", lambda screen, region: captures.append(region))
     ctrl = Qt.KeyboardModifier.ControlModifier
     shift_ctrl = ctrl | Qt.KeyboardModifier.ShiftModifier
-    QTest.keyClick(window.answer, Qt.Key.Key_H, ctrl)
-    QTest.keyClick(window.answer, Qt.Key.Key_H, shift_ctrl)
+    QTest.keyClick(window.full_button, Qt.Key.Key_H, ctrl)
+    QTest.keyClick(window.full_button, Qt.Key.Key_H, shift_ctrl)
     assert captures == [False]
     assert "Ctrl+H" in window.full_button.text() and window.area_button.text() == "局部截图"
     assert window.solve_button.isVisible() and window.solve_button.text() == "独立解题\nCtrl+Enter"
     assert window.continue_button.isVisible() and window.continue_button.text() == "继续解题\nCtrl+D"
     assert not window.continue_button.isEnabled()
+    window.dock.options.click()
     window.language_picker.setCurrentText("Python3")
     window.instructions.setPlainText("  请给出用例  ")
     dialog = SettingsDialog(window, window.prefs)
@@ -570,7 +577,7 @@ def test_settings_capture_rebind_conflict_restore_and_cancel(qt_app, tmp_path, m
     assert prefs.language == "Python3" and prefs.theme == "dark"
     assert prefs.display == dialog.display.currentData() and prefs.width == 130
     assert prefs.instructions == "请给出用例"
-    assert prefs.answer_language == "简体中文" and window.settings_button.text() == "设置"
+    assert prefs.answer_language == "简体中文" and window.dock.settings.text() == "模型与快捷键设置"
     assert prefs.shortcuts["captureScreenshot"] == "Ctrl+F7"
     assert prefs.screenshot_mode == window.screenshot_mode.currentData() == "area"
     assert "Ctrl+F7" in window.area_button.text() and window.full_button.text() == "全屏截图"
@@ -585,29 +592,31 @@ def test_settings_capture_rebind_conflict_restore_and_cancel(qt_app, tmp_path, m
     reopened.show()
     captures.clear()
     monkeypatch.setattr(reopened.capture, "start", lambda screen, region: captures.append(region))
-    QTest.keyClick(reopened.answer, Qt.Key.Key_H, ctrl)
-    QTest.keyClick(reopened.answer, Qt.Key.Key_H, shift_ctrl)
-    QTest.keyClick(reopened.answer, Qt.Key.Key_F7, ctrl)
+    reopened.dock.options.click()
+    QTest.keyClick(reopened.area_button, Qt.Key.Key_H, ctrl)
+    QTest.keyClick(reopened.area_button, Qt.Key.Key_H, shift_ctrl)
+    QTest.keyClick(reopened.area_button, Qt.Key.Key_F7, ctrl)
     reopened.screenshot_mode.setCurrentText("全屏截图")
-    QTest.keyClick(reopened.answer, Qt.Key.Key_F7, ctrl)
+    QTest.keyClick(reopened.area_button, Qt.Key.Key_F7, ctrl)
     assert captures == [True, False]
     reopened.close()
 
 
-def test_home_options_apply_immediately_and_remember_chinese_defaults(qt_app, tmp_path, monkeypatch):
+def test_quick_options_apply_immediately_and_remember_chinese_defaults(qt_app, tmp_path, monkeypatch):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"ui_language": "en", "answer_language": "English",
                                 "language": "TypeScript", "instructions": "旧要求"}), encoding="utf-8")
     service = SolveClient("http://127.0.0.1:1")
     window = MainWindow(service, path)
     window.show()
-    assert window.settings_button.text() == "设置"
+    assert not window.options_panel.isVisible()
+    window.dock.options.click()
     assert window.language_picker.currentText() == "TypeScript" and window.language_picker.count() == 22
     assert window.instructions.toPlainText() == "旧要求"
     assert "简体中文" not in window.model_label.text() and "English" not in window.model_label.text()
     assert set(window.findChildren(QComboBox)) == {window.screenshot_mode, window.language_picker}
     assert all(control.isVisible() for control in (window.full_button, window.area_button,
-               window.language_picker, window.instructions, window.common_shortcuts))
+               window.language_picker, window.instructions))
     window.language_picker.setCurrentText("Java")
     assert Preferences.load(path).language == "Java"
     window.instructions.setPlainText("检查边界条件")
@@ -638,7 +647,7 @@ def test_hotkeys_limit_review_new_batch_followup_and_reset(qt_app, tmp_path, mon
     calls = []
     monkeypatch.setattr(service, "submit", lambda shots, fields: calls.append((shots, fields)))
     monkeypatch.setattr(window.capture, "start", lambda screen, region: window._queue_capture(shot()))
-    key = lambda k: QTest.keyClick(window.answer, k, Qt.KeyboardModifier.ControlModifier)
+    key = lambda k: QTest.keyClick(window.full_button, k, Qt.KeyboardModifier.ControlModifier)
     window.prefs.input_mode = "text"
     window.prefs.instructions = "show tests"
     window.prefs.language = "Java"
@@ -705,7 +714,6 @@ def test_hotkeys_limit_review_new_batch_followup_and_reset(qt_app, tmp_path, mon
 
 def test_ctrl_arrows_move_folded_and_expanded_toolbar(qt_app, tmp_path):
     window = MainWindow(SolveClient("http://127.0.0.1:1"), tmp_path / "settings.json")
-    window.set_floating(True)
     window.show()
     try:
         for expanded in (False, True):
@@ -735,7 +743,6 @@ def test_global_movement_only_while_toolbar_visible(qt_app, tmp_path, monkeypatc
     monkeypatch.setattr(ctypes.windll.user32, "UnregisterHotKey", lambda hwnd, number: registered.pop(number))
     path = tmp_path / "settings.json"
     window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
-    window.set_floating(True)
     window.show()
     try:
         dialog = SettingsDialog(window, window.prefs)
@@ -746,10 +753,6 @@ def test_global_movement_only_while_toolbar_visible(qt_app, tmp_path, monkeypatc
         window.hide()
         assert not registered
         window.show()
-        assert len(registered) == 4
-        window.set_floating(False)
-        assert not registered
-        window.set_floating(True)
         assert len(registered) == 4
     finally:
         window.close()
@@ -773,7 +776,6 @@ def test_move_key_conflict_keeps_capture_and_recovers_after_release(qt_app, tmp_
     path = tmp_path / "settings.json"
     Preferences(global_keys=True, global_move_keys=True).save(path)
     window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
-    window.set_floating(True)
     window.show()
     try:
         assert window._key_retry.isActive()
@@ -810,7 +812,6 @@ def test_global_keys_dispatch_from_another_window(qt_app, tmp_path, monkeypatch)
     path = tmp_path / "settings.json"
     service = SolveClient("http://127.0.0.1:1")
     window = MainWindow(service, path)
-    window.set_floating(True)
     window.show()
     calls = []
     monkeypatch.setattr(service, "submit", lambda shots, fields: calls.append((len(shots), fields.get("previous_id"))))
@@ -931,7 +932,11 @@ def test_answer_navigation_and_zoom(qt_app, tmp_path):
     window = MainWindow(SolveClient("http://127.0.0.1:1"), tmp_path / "settings.json")
     window.show()
     ctrl = Qt.KeyboardModifier.ControlModifier
-    window.answer.setPlainText("line\n" * 400)
+    window._set_solving(True)
+    window._apply_event("delta", {"text": "line\n" * 400})
+    window._apply_event("done", {"id": "long-answer"})
+    window._set_solving(False)
+    wait_until(lambda: window.answer.verticalScrollBar().maximum() > 0)
     QTest.keyClick(window.answer, Qt.Key.Key_Period, ctrl)
     offset = window.answer.verticalScrollBar().value()
     assert offset > 0
@@ -956,7 +961,6 @@ def test_resume_completed_only_no_resubmit_after_reset(qt_app, tmp_path, monkeyp
     Preferences(provider=provider, codex_model="test-vision").save(path)
     def start():
         win = MainWindow(SolveClient("http://127.0.0.1:1"), path)
-        win.set_floating(True)
         win.show()
         return win
     win = start()

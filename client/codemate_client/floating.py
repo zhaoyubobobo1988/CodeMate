@@ -1,4 +1,4 @@
-"""Compact controls for the desktop client. All actions use the workspace's session."""
+"""Floating toolbar, panels and resize handles for the desktop client."""
 from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget
@@ -109,7 +109,7 @@ class FloatingPane(QWidget):
         line = QHBoxLayout(self.bar)
         line.setContentsMargins(17, 7, 13, 7)
         line.setSpacing(3)
-        self.brand = Brand(compact=True)
+        self.brand = Brand()
         line.addWidget(self.brand)
         line.addSpacing(6)
         line.addWidget(divider(vertical=True))
@@ -134,13 +134,11 @@ class FloatingPane(QWidget):
                                     "M4 7h6m4 0h6M4 17h10m4 0h2M10 4v6h4V4zM14 14v6h4v-6z")
         self.options.setCheckable(True)
         self.options.toggled.connect(owner.show_options)
-        self.more = self._button(line, "设置与工作台",
+        self.more = self._button(line, "更多操作",
                                  "M4 12h.2M12 12h.2M20 12h.2M4 11v2m8-2v2m8-2v2")
         menu = QMenu(self.more)
-        self.settings = menu.addAction("模型与快捷键设置", owner.settings_button.click)
+        self.settings = menu.addAction("模型与快捷键设置", owner.open_settings)
         self.reset = menu.addAction("重新开始", owner.reset_button.click)
-        menu.addSeparator()
-        menu.addAction("打开完整工作台", lambda: owner.set_floating(False))
         self.more.setMenu(menu)
         self._button(line, "最小化", "M5 12h14").clicked.connect(owner.showMinimized)
         close = self._button(line, "关闭", "M6 6l12 12M6 18L18 6")

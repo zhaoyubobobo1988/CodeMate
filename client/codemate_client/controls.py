@@ -1,4 +1,4 @@
-"""Shared line icons and controls for the floating bar and the workspace."""
+"""Shared icons and controls for the floating toolbar."""
 from functools import lru_cache
 from pathlib import Path
 
@@ -31,24 +31,20 @@ def app_icon():
 
 
 class Brand(QWidget):
-    def __init__(self, compact=False):
+    def __init__(self):
         super().__init__()
-        self.compact = compact
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(7 if compact else 10)
+        layout.setSpacing(7)
         logo, name = QLabel(), QLabel("CodeMate")
         self.logo = logo
         self.name = name
-        size = 28 if compact else 34
-        logo.setPixmap(app_icon().pixmap(QSize(size, size), self.devicePixelRatioF()))
         name.setObjectName("brand")
         for child in (logo, name):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             layout.addWidget(child)
-        if compact:
-            self.setToolTip("按住拖动悬浮窗")
-            self.setCursor(Qt.CursorShape.SizeAllCursor)
+        self.setToolTip("按住拖动悬浮窗")
+        self.setCursor(Qt.CursorShape.SizeAllCursor)
 
     def tint(self, ink):
         mark = _svg_icon(
@@ -59,7 +55,7 @@ class Brand(QWidget):
         self.logo.setPixmap(mark.pixmap(QSize(28, 28), self.devicePixelRatioF()))
 
     def mousePressEvent(self, event):
-        if self.compact and event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self.window().windowHandle().startSystemMove()
         else:
             super().mousePressEvent(event)
@@ -88,6 +84,7 @@ class ActionButton(QPushButton):
         super().__init__()
         self.path = self.paths[action]
         self.setObjectName(action)
+        self.setProperty("action", True)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(48)
         self.setCursor(Qt.CursorShape.PointingHandCursor)

@@ -53,8 +53,6 @@ def main() -> int:
     app.setStyle("Fusion")
     service = SolveClient(url, parent=app)
     window = MainWindow(service)
-    if "--workspace" not in sys.argv:
-        window.set_floating(True)
     window.show()
     if packaged and not settings_file().exists():
         QTimer.singleShot(0, window.open_settings)

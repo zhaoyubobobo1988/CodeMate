@@ -121,7 +121,7 @@ class GlobalKeys:
         if not self.active and not self.pending:
             self.hwnd = None
 
-    def register(self, window, settings, *, floating):
+    def register(self, window, settings):
         self.clear()
         if sys.platform != "win32":
             return
@@ -129,7 +129,7 @@ class GlobalKeys:
             if action in self.primary:
                 enabled = settings.global_keys
             elif action.startswith("moveWindow"):
-                enabled = floating and settings.global_move_keys
+                enabled = settings.global_move_keys
             else:
                 enabled = settings.global_extra_keys
             if enabled:

@@ -4,12 +4,12 @@ from PySide6.QtCore import QEvent, QSize, QTimer, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget,
+    QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from .answer import AnswerView
 from .capture import MAX_SCREENSHOTS, ScreenCapture, set_capture_exclusion, supports_capture_exclusion
-from .controls import ActionButton, Brand, app_icon, divider, icon
+from .controls import ActionButton, app_icon, divider, icon
 from .floating import FloatingPane, ThemePicker
 from .preferences import LANGUAGES, Preferences, protect, save_bytes, settings_file, unprotect
 from .settings_dialog import SettingsDialog, screenshot_mode_picker
@@ -28,7 +28,6 @@ class MainWindow(QMainWindow):
         self._transcript = ""
         self._reviewing = False
         self._font_size = 15
-        self._floating = False
         self._folded = False
         self._reflow = QTimer(self)
         self._reflow.setSingleShot(True)
@@ -45,7 +44,9 @@ class MainWindow(QMainWindow):
         except (ValueError, OSError, TypeError) as exc:
             self.prefs = Preferences()
             self._load_error = f"设置读取失败，已使用默认值。原文件未覆盖。{exc}"
-        self.setMinimumWidth(790)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowIcon(app_icon())
         self.tray = ScreenshotTray()
         self.full_button = ActionButton("full")
@@ -53,15 +54,12 @@ class MainWindow(QMainWindow):
         self.solve_button = ActionButton("solve")
         self.continue_button = ActionButton("follow")
         self.reset_button = QPushButton()
-        self.settings_button = QPushButton()
         self.count_label = QLabel()
         self.count_label.setObjectName("countLabel")
         self.capture_notice = QLabel()
         self.capture_notice.setObjectName("captureNotice")
         self.capture_notice.setWordWrap(True)
         self.capture_notice.hide()
-        self.health_label = QLabel()
-        self.health_label.setObjectName("connectionState")
         self.answer_status = QLabel()
         self.answer_status.setObjectName("answerStatus")
         self.answer_notice = QLabel()
@@ -69,7 +67,7 @@ class MainWindow(QMainWindow):
         self.answer_notice.setWordWrap(True)
         self.answer_notice.hide()
         self.answer = AnswerView()
-        self._make_workspace()
+        self._make_dock()
         self.answer.rendered.connect(self._answer_rendered)
         self.answer.document().documentLayout().documentSizeChanged.connect(self._schedule_fit)
         self.capture = ScreenCapture(self)
@@ -79,7 +77,6 @@ class MainWindow(QMainWindow):
         self.continue_button.clicked.connect(lambda: self._submit(True))
         self.followup_input.returnPressed.connect(self.continue_button.click)
         self.reset_button.clicked.connect(self._reset)
-        self.settings_button.clicked.connect(self.open_settings)
         self.tray.changed.connect(self._update_controls)
         self.capture.image_ready.connect(self._queue_capture)
         self.capture.failed.connect(self._show_capture_notice)
@@ -107,84 +104,19 @@ class MainWindow(QMainWindow):
         if self.prefs.provider == "api":
             self._service.check_health()
 
-    def _make_workspace(self):
-        host = QWidget()
-        views = QVBoxLayout(host)
-        views.setContentsMargins(0, 0, 0, 0)
-        self.home = workspace = QWidget()
-        workspace.setObjectName("workspace")
-        root = QVBoxLayout(workspace)
-        root.setContentsMargins(22, 17, 22, 14)
-        root.setSpacing(14)
-        header = QHBoxLayout()
-        header.setSpacing(10)
-        self.purpose = QLabel()
-        self.purpose.setObjectName("caption")
-        header.addWidget(Brand())
-        header.addWidget(divider(vertical=True))
-        header.addWidget(self.purpose)
-        header.addStretch()
-        header.addWidget(self.health_label)
-        self.float_button = QPushButton("悬浮窗")
-        self.float_button.clicked.connect(lambda: self.set_floating(True))
-        header.addWidget(self.float_button)
-        header.addWidget(self.settings_button)
-        root.addLayout(header)
-        panels = QSplitter(Qt.Orientation.Horizontal)
-        panels.setChildrenCollapsible(False)
-        panels.setHandleWidth(14)
-        self.capture_panel = self._make_capture_panel()
-        panels.addWidget(self.capture_panel)
-        right = QWidget()
-        self.column = column = QVBoxLayout(right)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(14)
+    def _make_dock(self):
+        self.dock = FloatingPane(self)
+        self.setCentralWidget(self.dock)
+        for button in (self.full_button, self.area_button, self.solve_button, self.continue_button):
+            self.dock.actions.addWidget(button, 1)
+        self.dock.strip.addWidget(self.count_label, alignment=Qt.AlignmentFlag.AlignVCenter)
+        self.dock.strip.addWidget(self.tray, 1)
         self.options_panel = self._make_solve_options()
         self.answer_panel = self._make_answer_panel()
-        column.addWidget(self.options_panel)
-        column.addWidget(self.answer_panel, 1)
-        panels.addWidget(right)
-        panels.setStretchFactor(0, 0)
-        panels.setStretchFactor(1, 1)
-        panels.setSizes([378, 698])
-        root.addWidget(panels, 1)
-        self.common_shortcuts = QLabel()
-        self.common_shortcuts.setObjectName("hint")
-        self.common_shortcuts.setWordWrap(True)
-        root.addWidget(self.common_shortcuts)
-        views.addWidget(workspace)
-        self.dock = FloatingPane(self)
-        views.addWidget(self.dock)
-        self.dock.hide()
-        self.setCentralWidget(host)
-
-    def _make_capture_panel(self):
-        panel = QFrame()
-        panel.setObjectName("panel")
-        panel.setMinimumWidth(332)
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(17, 16, 17, 16)
-        layout.setSpacing(12)
-        self.capture_header = header = QHBoxLayout()
-        self.shot_title = QLabel()
-        self.shot_title.setObjectName("panelHeading")
-        header.addWidget(self.shot_title)
-        header.addStretch()
-        header.addWidget(self.count_label)
-        layout.addLayout(header)
-        self.capture_buttons = capture_buttons = QHBoxLayout()
-        for button in (self.full_button, self.area_button):
-            button.setProperty("capture", True)
-            capture_buttons.addWidget(button, 1)
-        layout.addLayout(capture_buttons)
-        layout.addWidget(self.tray, 1)
-        layout.addWidget(self.capture_notice)
-        self.solve_buttons = solve_buttons = QHBoxLayout()
-        for button in (self.solve_button, self.continue_button):
-            button.setProperty("solve", True)
-            solve_buttons.addWidget(button, 1)
-        layout.addLayout(solve_buttons)
-        return panel
+        self.answer.setFixedHeight(94)
+        self.dock.content.addWidget(self.capture_notice)
+        self.dock.content.addWidget(self.options_panel)
+        self.dock.content.addWidget(self.answer_panel)
 
     def _make_solve_options(self):
         panel = QFrame()
@@ -290,67 +222,18 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.followup_input)
         return panel
 
-    def set_floating(self, enabled):
-        """Move the same controls, queue and answer between the two layouts."""
-        if self._floating == enabled or self._capturing:
-            return
-        was_visible = self.isVisible()
-        show_notice = not self.capture_notice.isHidden()
-        self._global.clear()
-        self._floating = enabled
-        self.setWindowFlag(Qt.WindowType.FramelessWindowHint, enabled)
-        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, enabled)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, enabled)
-        self.setMinimumSize(0, 0)
-        self.setMaximumSize(16777215, 16777215)
-        self.tray.set_compact(enabled)
-        if enabled:
-            self.home.hide()
-            self.answer.setFixedHeight(94)
-            self.dock.strip.addWidget(self.count_label, alignment=Qt.AlignmentFlag.AlignVCenter)
-            self.dock.strip.addWidget(self.tray, 1)
-            for button in (self.full_button, self.area_button, self.solve_button, self.continue_button):
-                self.dock.actions.addWidget(button, 1)
-            self.dock.content.addWidget(self.capture_notice)
-            self.dock.content.addWidget(self.options_panel)
-            self.dock.content.addWidget(self.answer_panel)
-            self.dock.show()
-        else:
-            self.dock.hide()
-            self.setMinimumWidth(790)
-            self.answer.setMinimumHeight(0)
-            self.answer.setMaximumHeight(16777215)
-            self.capture_header.addWidget(self.count_label)
-            self.capture_buttons.addWidget(self.full_button, 1)
-            self.capture_buttons.addWidget(self.area_button, 1)
-            self.solve_buttons.addWidget(self.solve_button, 1)
-            self.solve_buttons.addWidget(self.continue_button, 1)
-            self.capture_panel.layout().insertWidget(2, self.tray, 1)
-            self.capture_panel.layout().insertWidget(3, self.capture_notice)
-            self.column.addWidget(self.options_panel)
-            self.column.addWidget(self.answer_panel, 1)
-            self.options_panel.show()
-            self.answer_panel.show()
-            self.home.show()
-        self.capture_notice.setVisible(show_notice)
-        self._update_controls()
-        self._fit_screen()
-        if was_visible:
-            self.show()
-
     def show_options(self):
-        if self._floating:
-            if self._folded:
-                self._folded = False
-                self.dock.options.setChecked(True)
-            self._refresh_dock()
+        if self._folded:
+            self._folded = False
+            self.dock.options.setChecked(True)
+        self._refresh_dock()
 
     def toggle_fold(self):
         self._folded = not self._folded
         self._refresh_dock()
 
     def _schedule_fit(self):
-        if self._floating and not self._reflow.isActive():
+        if not self._reflow.isActive():
             self._reflow.start(0)
 
     def _set_dock_width(self, width, bounds):
@@ -387,8 +270,6 @@ class MainWindow(QMainWindow):
         self._save_home_preferences()
 
     def _fit_dock(self):
-        if not self._floating:
-            return
         bounds = self.screen().availableGeometry()
         self.dock.content.activate()
         self.dock.column.activate()
@@ -407,13 +288,10 @@ class MainWindow(QMainWindow):
             self.move(self.x(), max(bounds.top(), bounds.bottom() + 1 - self.height()))
 
     def _refresh_dock(self):
-        if not self._floating:
-            return
         self.dock.film.setVisible(bool(self.tray.count))
         self.options_panel.setVisible(self.dock.options.isChecked() or not self.save_notice.isHidden())
         self.answer_panel.setVisible(bool(self._solving or self._last_id or self.answer.source
                                           or not self.answer_notice.isHidden()))
-        self.dock.settings.setEnabled(self.settings_button.isEnabled())
         self.dock.reset.setEnabled(self.reset_button.isEnabled())
         has_content = not self.dock.film.isHidden() or not self.answer_panel.isHidden() or not self.capture_notice.isHidden()
         self.dock.summary.setVisible(has_content)
@@ -447,9 +325,6 @@ class MainWindow(QMainWindow):
         self.capture.english = p.ui_language == "en"
         self.tray.set_language(self.capture.english)
         self.setWindowTitle(s("CodeMate · 笔试截图解题", "CodeMate · Screenshot solver"))
-        self.purpose.setText(s("笔试截图解题", "Screenshot solver"))
-        self.settings_button.setText(s("设置", "Settings"))
-        self.shot_title.setText(s("题图", "Images"))
         self.followup_input.setAccessibleName(s("追问要求", "Follow-up request"))
         self.reset_button.setText(s("重新开始", "Start over"))
         self.page_up.setToolTip("上一页  " + keys["paginationPrevious"])
@@ -460,7 +335,7 @@ class MainWindow(QMainWindow):
         self.answer.setPlaceholderText(self._ready_placeholder)
         self.answer.setAccessibleName(s("模型解答", "Solution"))
         self.answer_status.setText(s("解题完成 · 已保存", "Saved") if self._last_id else s("等待解题", "Ready"))
-        self.health_label.setText(s("连接服务中", "Connecting"))
+        self.dock.more.setToolTip(s("连接服务中 · 更多操作", "Connecting · More actions"))
         self.reset_button.setToolTip(keys["resetView"])
         self.screenshot_mode.setCurrentIndex(self.screenshot_mode.findData(p.screenshot_mode))
         self._update_capture_labels()
@@ -468,10 +343,6 @@ class MainWindow(QMainWindow):
         self.continue_button.setText(f"继续解题\n{keys['continueScreenshots']}")
         self.solve_button.setToolTip("只使用当前题图，独立生成解答")
         self.continue_button.setToolTip("带上本题的问答和新增截图，继续解题")
-        moves = " / ".join(keys["moveWindow" + direction] for direction in ("Left", "Right", "Up", "Down"))
-        self.common_shortcuts.setText(
-            f"常用快捷键      最小化  {keys['toggleVisibility']}      重新开始  {keys['resetView']}"
-            f"      退出  {keys['quitApp']}      移动窗口  {moves}")
         model = p.models.get(p.solver_id, {}).get("name", s("服务端默认", "Server default"))
         route = s("直接看图", "Image") if p.input_mode == "image" else s("先提取题干", "Extract text")
         if p.provider == "codex":
@@ -479,8 +350,8 @@ class MainWindow(QMainWindow):
             self._show_health("", "")
         else:
             self.model_label.setText(f"{model}  ·  {route}")
-        self._refresh_screens()
         self._apply_theme()
+        self._refresh_screens()
         if previous is None or (p.width, p.height, p.display, p.dock_width) != (
                 previous.width, previous.height, previous.display, previous.dock_width):
             self._fit_screen()
@@ -489,15 +360,10 @@ class MainWindow(QMainWindow):
         if self._capture_screen is None:
             return
         target = self._capture_screen.availableGeometry()
-        if self._floating:
-            self._set_dock_width(self.prefs.dock_width or round(800 * self.prefs.width / 100), target)
-            width = self.width()
-            self.move(target.right() - width - min(32, target.width() - width) + 1, target.top() + 42)
-            self._schedule_fit()
-            return
-        self.resize(min(target.width(), int(1140 * self.prefs.width / 100)),
-                    min(target.height(), int(740 * self.prefs.height / 100)))
-        self.move(target.center() - self.rect().center())
+        self._set_dock_width(self.prefs.dock_width or round(800 * self.prefs.width / 100), target)
+        width = self.width()
+        self.move(target.right() - width - min(32, target.width() - width) + 1, target.top() + 42)
+        self._schedule_fit()
 
     def _change_theme(self, theme):
         if theme != self.prefs.theme:
@@ -543,8 +409,6 @@ class MainWindow(QMainWindow):
             (self.page_up, "m15 6-6 6 6 6"), (self.page_down, "m9 6 6 6-6 6"),
             (self.reset_button, "M3 4v6h6M4 10a8.5 8.5 0 1 1 1.5 8"),
             (self.copy_code, "M9 9h12v12H9zM5 15H3V3h12v2"),
-            (self.float_button, "M21 10V4H3v15h6M12 12h9v8h-9z"),
-            (self.settings_button, "M3 7h3m4 0h11M3 17h11m4 0h3M6 4v6h4V4zM14 14v6h4v-6z"),
             (self.tray.preview_button, "M2 12q10-16 20 0-10 16-20 0ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"),
             (self.tray.delete_button, "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"),
         ):
@@ -603,7 +467,7 @@ class MainWindow(QMainWindow):
                 self.prefs.form()
                 self.prefs.save(self._path)
             except (ValueError, OSError) as exc:
-                self.save_notice.setText(f"首页设置未保存，{exc}")
+                self.save_notice.setText(f"快捷设置未保存，{exc}")
                 self.save_notice.show()
             else:
                 self.save_notice.hide()
@@ -644,18 +508,17 @@ class MainWindow(QMainWindow):
         hint = f"全局快捷键 {pending} 已被占用，释放后会自动生效。" if pending else ""
         self.dock.brand.name.setText("CodeMate •" if pending else "CodeMate")
         self.dock.brand.setToolTip(hint or "按住拖动悬浮窗")
-        self.common_shortcuts.setToolTip(hint)
 
     def _restore_global_keys(self):
         try:
-            self._global.register(self, self.prefs, floating=self._floating)
+            self._global.register(self, self.prefs)
         except ValueError as exc:
             self._show_capture_notice(f"全局快捷键 {exc} 不可用，仅在 CodeMate 内生效。")
         self._update_key_hint(self.prefs)
 
     def save_settings(self, draft):
         try:
-            self._global.register(self, draft, floating=self._floating)
+            self._global.register(self, draft)
         except ValueError as exc:
             self._global.clear()
             raise ValueError(f"无法注册全局快捷键 {exc}，请改键或关闭对应的全局选项。") from exc
@@ -698,7 +561,7 @@ class MainWindow(QMainWindow):
         self.screenshot_mode.setEnabled(unlocked)
         self.language_picker.setEnabled(unlocked)
         self.instructions.setEnabled(unlocked)
-        self.settings_button.setEnabled(unlocked)
+        self.dock.settings.setEnabled(unlocked)
         self.reset_button.setEnabled(unlocked and bool(count or self._last_id or self.answer.source))
         self.tray.set_locked(not unlocked)
         self.solve_button.setEnabled(unlocked and count > 0)
@@ -708,12 +571,6 @@ class MainWindow(QMainWindow):
         keys = self.prefs.shortcuts
         ask = keys["continueScreenshots"]
         new = keys["processScreenshots"]
-        if not count:
-            if self._last_id:
-                self.tray.empty.setText("历史题图已保留，当前没有新增截图")
-                self.tray.empty_hint.setText(f"可直接按 {ask} 追问，或截图后补充")
-            else:
-                self.tray.set_language(self.capture.english)
         pending = self._pending_batch()
         self.answer_title.setText(s("上题解答", "Previous answer") if pending else s("解答", "Answer"))
         self.followup_input.setPlaceholderText(
@@ -728,7 +585,7 @@ class MainWindow(QMainWindow):
             tip = s("已满 9 张，请先删除一张或提交解题。", "9 images queued. Remove one or submit.")
         else:
             tip = "每次最多 9 张截图" if not count else f"双击预览    ·    {keys['deleteLastScreenshot']} 删末张"
-        self.tray.hint.setText(tip)
+        self.count_label.setToolTip(tip)
         self._answer_rendered()
         self._refresh_dock()
 
@@ -762,22 +619,17 @@ class MainWindow(QMainWindow):
         p, s = self.prefs, self.prefs.say
         caps = self._service.capabilities
         if p.provider == "codex":
-            text, state = f"本机 Codex · {p.codex_model}", "ready"
+            text = f"本机 Codex · {p.codex_model}"
         elif state == "offline":
             text = s("服务未连接", "Offline")
         else:
             ready = p.solver_id or caps.get(p.input_mode + "_solver_configured")
             if p.input_mode == "text":
                 ready = ready and (p.extractor_id or caps.get("extractor_configured"))
-            state = "ready" if ready else "pending"
             text = s("服务在线", "Online") if ready else s("服务在线 · 模型待配置", "Model not configured")
             if (p.solver_id or (p.input_mode == "text" and p.extractor_id)) and not self._service.profiles_supported:
-                state, text = "pending", s("请更新本机服务", "Update local server")
-        self.health_label.setText(text)
-        self.dock.more.setToolTip(f"{text} · 设置与工作台")
-        self.health_label.setProperty("state", state)
-        self.health_label.style().unpolish(self.health_label)
-        self.health_label.style().polish(self.health_label)
+                text = s("请更新本机服务", "Update local server")
+        self.dock.more.setToolTip(f"{text} · 更多操作")
 
     def _answer_error(self, message):
         self.answer_notice.setText(message)

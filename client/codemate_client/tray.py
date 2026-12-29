@@ -1,12 +1,11 @@
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QBoxLayout, QDialog, QFrame, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem,
-    QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QAbstractItemView, QDialog, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem,
+    QPushButton, QVBoxLayout, QWidget,
 )
 
 from .capture import MAX_SCREENSHOTS, MAX_TOTAL_BYTES, Screenshot, encode_screenshot
-from .controls import icon
 
 
 THUMBNAIL_SIZE = QSize(86, 60)
@@ -28,34 +27,15 @@ class ScreenshotTray(QWidget):
         self.list.setMovement(QListView.Movement.Static)
         self.list.setResizeMode(QListView.ResizeMode.Adjust)
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.list.setIconSize(THUMBNAIL_SIZE)
-        self.list.setGridSize(QSize(102, 98))
+        self.list.setWrapping(False)
+        self.list.setIconSize(QSize(46, 27))
+        self.list.setGridSize(QSize(58, 50))
+        self.list.setFixedHeight(54)
         self.list.setUniformItemSizes(True)
         self.list.setSpacing(3)
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.list.itemSelectionChanged.connect(self._update_buttons)
         self.list.itemDoubleClicked.connect(self.preview_selected)
-
-        empty = QFrame()
-        empty.setObjectName("queueEmpty")
-        message = QVBoxLayout(empty)
-        message.setContentsMargins(10, 10, 10, 10)
-        message.setSpacing(8)
-        picture = QLabel()
-        picture.setPixmap(icon("M3 7V4h4m10 0h4v3M3 17v3h4m10 0h4v-3M3 12h18", "#858585").pixmap(34, 34))
-        self.empty = QLabel()
-        self.empty.setObjectName("fieldTitle")
-        self.empty_hint = QLabel()
-        self.empty_hint.setObjectName("hint")
-        message.addStretch()
-        for label in (picture, self.empty, self.empty_hint):
-            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            message.addWidget(label)
-        message.addStretch()
-        self._stack = QStackedWidget()
-        self._stack.addWidget(empty)
-        self._stack.addWidget(self.list)
-        self._stack.setMinimumHeight(108)
 
         self.preview_button = QPushButton("预览")
         self.delete_button = QPushButton("删除")
@@ -69,35 +49,16 @@ class ScreenshotTray(QWidget):
         self._preview_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self._preview_shortcut.activated.connect(self.preview_selected)
 
-        self.controls = controls = QHBoxLayout()
+        controls = QHBoxLayout()
         controls.setSpacing(8)
-        self.hint = QLabel()
-        self.hint.setObjectName("hint")
-        self.hint.setWordWrap(True)
-        controls.addWidget(self.hint, 1)
         controls.addWidget(self.preview_button)
         controls.addWidget(self.delete_button)
-        layout = QVBoxLayout(self)
+        layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
-        layout.addWidget(self._stack, 1)
+        layout.addWidget(self.list, 1)
         layout.addLayout(controls)
         self._update_buttons()
-
-    def set_compact(self, compact):
-        direction = QBoxLayout.Direction
-        self.layout().setDirection(direction.LeftToRight if compact else direction.TopToBottom)
-        self.hint.setVisible(not compact)
-        self.list.setWrapping(not compact)
-        self.list.setIconSize(QSize(46, 27) if compact else THUMBNAIL_SIZE)
-        self.list.setGridSize(QSize(58, 50) if compact else QSize(102, 98))
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if compact
-                                               else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._stack.setMinimumHeight(54 if compact else 108)
-        self._stack.setMaximumHeight(54 if compact else 16777215)
-        if self.count:
-            self._renumber()
-            self.list.scrollToItem(self.list.currentItem())
 
     @property
     def screenshots(self) -> tuple[Screenshot, ...]:
@@ -109,8 +70,6 @@ class ScreenshotTray(QWidget):
 
     def set_language(self, english: bool) -> None:
         self._english = english
-        self.empty.setText("Captured images will appear here" if english else "截图后，题图会显示在这里")
-        self.empty_hint.setText("Press Esc to cancel" if english else "拖动框选或点两个对角，按 Esc 取消")
         self.preview_button.setText("Preview" if english else "预览")
         self.delete_button.setText("Delete" if english else "删除")
         self._renumber()
@@ -142,7 +101,6 @@ class ScreenshotTray(QWidget):
         item = QListWidgetItem(preview, "")
         self.list.addItem(item)
         self._renumber()
-        self._stack.setCurrentIndex(1)
         self.list.setCurrentItem(item)
         self._update_buttons()
         self.changed.emit()
@@ -162,7 +120,6 @@ class ScreenshotTray(QWidget):
         if not self._locked:
             self.list.clear()
             self._screenshots.clear()
-            self._stack.setCurrentIndex(0)
             self._update_buttons()
             self.changed.emit()
 
@@ -174,7 +131,6 @@ class ScreenshotTray(QWidget):
         self._renumber()
         if self.count:
             self.list.setCurrentRow(min(index, self.count - 1))
-        self._stack.setCurrentIndex(int(bool(self.count)))
         self._update_buttons()
         self.changed.emit()
 
