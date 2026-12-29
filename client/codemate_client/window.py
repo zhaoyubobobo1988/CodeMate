@@ -112,10 +112,13 @@ class MainWindow(QMainWindow):
         self.dock.strip.addWidget(self.count_label, alignment=Qt.AlignmentFlag.AlignVCenter)
         self.dock.strip.addWidget(self.tray, 1)
         self.options_panel = self._make_solve_options()
+        self.dock.column.insertWidget(1, self.options_panel)
+        self.options_panel.hide()
+        self.dock.options.toggled.connect(self.options_panel.setVisible)
+        self.dock.options.toggled.connect(self._schedule_fit)
         self.answer_panel = self._make_answer_panel()
         self.answer.setFixedHeight(94)
         self.dock.content.addWidget(self.capture_notice)
-        self.dock.content.addWidget(self.options_panel)
         self.dock.content.addWidget(self.answer_panel)
 
     def _make_solve_options(self):
@@ -222,12 +225,6 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.followup_input)
         return panel
 
-    def show_options(self):
-        if self._folded:
-            self._folded = False
-            self.dock.options.setChecked(True)
-        self._refresh_dock()
-
     def toggle_fold(self):
         self._folded = not self._folded
         self._refresh_dock()
@@ -289,11 +286,10 @@ class MainWindow(QMainWindow):
 
     def _refresh_dock(self):
         self.dock.film.setVisible(bool(self.tray.count))
-        self.options_panel.setVisible(self.dock.options.isChecked() or not self.save_notice.isHidden())
         self.answer_panel.setVisible(bool(self._solving or self._last_id or self.answer.source
                                           or not self.answer_notice.isHidden()))
         self.dock.reset.setEnabled(self.reset_button.isEnabled())
-        has_content = not self.dock.film.isHidden() or not self.answer_panel.isHidden() or not self.capture_notice.isHidden()
+        has_content = not self.dock.content.isEmpty()
         self.dock.summary.setVisible(has_content)
         if not has_content:
             self._folded = False
@@ -306,7 +302,7 @@ class MainWindow(QMainWindow):
         else:
             status = self.count_label.text() if self._folded else "待解题"
         self.dock.summary.setText(status)
-        self.dock.set_expanded(not self._folded and not self.dock.content.isEmpty())
+        self.dock.set_expanded(has_content and not self._folded)
         self._schedule_fit()
 
     def _answer_rendered(self):
@@ -469,9 +465,10 @@ class MainWindow(QMainWindow):
             except (ValueError, OSError) as exc:
                 self.save_notice.setText(f"快捷设置未保存，{exc}")
                 self.save_notice.show()
+                self.dock.options.setChecked(True)
             else:
                 self.save_notice.hide()
-            self._refresh_dock()
+            self._schedule_fit()
 
     def open_settings(self):
         self._key_retry.stop()
@@ -691,7 +688,6 @@ class MainWindow(QMainWindow):
 
     def _reset(self):
         self._folded = False
-        self.dock.options.setChecked(False)
         self._clear_context()
         self._discard_session()
         self._service.codex.close()

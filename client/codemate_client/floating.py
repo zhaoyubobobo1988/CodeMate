@@ -133,7 +133,6 @@ class FloatingPane(QWidget):
         self.options = self._button(line, "快捷设置与隐形模式",
                                     "M4 7h6m4 0h6M4 17h10m4 0h2M10 4v6h4V4zM14 14v6h4v-6z")
         self.options.setCheckable(True)
-        self.options.toggled.connect(owner.show_options)
         self.more = self._button(line, "更多操作",
                                  "M4 12h.2M12 12h.2M20 12h.2M4 11v2m8-2v2m8-2v2")
         menu = QMenu(self.more)
@@ -188,4 +187,4 @@ class FloatingPane(QWidget):
         for grip in (self.bottom_grip, self.bottom_left, self.bottom_right):
             grip.setVisible(expanded and not self.window().answer_panel.isHidden())
         self.summary.setIcon(self.up_icon if expanded else self.down_icon)
-        self.summary.setToolTip("收起面板，保留本题" if expanded else "查看面板")
+        self.summary.setToolTip("收起题图和解答" if expanded else "展开题图和解答")

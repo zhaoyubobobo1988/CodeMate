@@ -236,7 +236,7 @@ def test_floating_session_preserves_code_and_draft(qt_app, tmp_path, monkeypatch
         window.close()
 
 
-def test_fold_hides_every_panel_through_stream_and_preserves_session(qt_app, tmp_path):
+def test_settings_and_solution_fold_independently_during_and_after_stream(qt_app, tmp_path):
     service = SolveClient("http://127.0.0.1:1")
     window = MainWindow(service, tmp_path / "settings.json")
     window.show()
@@ -247,6 +247,7 @@ def test_fold_hides_every_panel_through_stream_and_preserves_session(qt_app, tmp
         assert all(button.text() != "演示" for button in window.dock.bar.findChildren(QPushButton))
         window.dock.options.click()
         wait_until(lambda: window.options_panel.isVisible() and window.height() > bar_size.height())
+        settings_size = window.size()
         assert not window.dock.summary.isVisible()
         window.dock.options.click()
         wait_until(lambda: window.size() == bar_size)
@@ -257,28 +258,38 @@ def test_fold_hides_every_panel_through_stream_and_preserves_session(qt_app, tmp
         service.received.emit("delta", {"text": "第一部分"})
         wait_until(lambda: window.answer_panel.isVisible() and window.answer.toPlainText() == "第一部分")
         window.dock.summary.click()
-        wait_until(lambda: window.size() == bar_size)
-        assert window.dock.bar.isVisible() and not window.dock.body.isVisible()
+        wait_until(lambda: window.size() == settings_size)
+        assert window.options_panel.isVisible() and not window.dock.body.isVisible()
+        assert not window.dock.bottom_grip.isVisible()
         assert window.dock.summary.text() == "生成中"
         assert window.full_button.isVisible() and not window.full_button.isEnabled()
         service.received.emit("delta", {"text": "\n\n```python\nprint(42)\n```"})
         service.received.emit("done", {"id": "saved"})
         service.busy_changed.emit(False)
         qt_app.processEvents()
-        assert window.size() == bar_size and window.dock.summary.text() == "已解答"
+        assert window.size() == settings_size and window.dock.summary.text() == "已解答"
         assert window.continue_button.isVisible() and window.continue_button.isEnabled()
         window.dock.summary.click()
-        wait_until(lambda: window.answer_panel.isVisible() and window.height() > bar_size.height())
+        wait_until(lambda: window.answer_panel.isVisible() and window.height() > settings_size.height())
         assert window.options_panel.isVisible() and window.dock.film.isVisible()
         assert window.answer.code == "print(42)" and window._last_id == "saved"
         window.followup_input.setText("换成循环")
+        window.dock.options.click()
+        assert not window.options_panel.isVisible() and window.answer_panel.isVisible()
         window.dock.summary.click()
         wait_until(lambda: window.size() == bar_size)
+        window.dock.options.click()
+        wait_until(lambda: window.size() == settings_size)
+        assert not window.answer_panel.isVisible() and not window.dock.film.isVisible()
+        window.dock.options.click()
+        wait_until(lambda: window.size() == bar_size)
         window.dock.summary.click()
+        assert window.answer_panel.isVisible() and not window.options_panel.isVisible()
         assert window.followup_input.text() == "换成循环" and window.tray.count == 1
+        window.dock.options.click()
         window.reset_button.click()
-        wait_until(lambda: window.size() == bar_size)
-        assert not window.dock.summary.isVisible() and window.dock.options.isVisible()
+        wait_until(lambda: window.size() == settings_size)
+        assert not window.dock.summary.isVisible() and window.options_panel.isVisible()
     finally:
         window.close()
 
@@ -976,6 +987,12 @@ def test_resume_completed_only_no_resubmit_after_reset(qt_app, tmp_path, monkeyp
     assert win._last_id == "last" and win._folded and not win.tray.count
     assert "第 2 轮" in win.context_label.text() and "3 张" in win.context_label.text()
     assert "未完成" not in win.answer.source and "print(42)" in win.answer.source
+    win.dock.options.click()
+    assert win.options_panel.isVisible() and not win.answer_panel.isVisible()
+    win.language_picker.setCurrentText("C++")
+    assert win._folded and not win.answer_panel.isVisible() and not calls
+    win.dock.options.click()
+    assert not win.options_panel.isVisible() and not win.answer_panel.isVisible()
     QTest.keyClick(win.answer, Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
     assert not win._folded and calls[-1][0] == () and calls[-1][1]["previous_id"] == "last"
     win._apply_event("error", {"stage":"context_limit","message":"长度超限"})
