@@ -9,7 +9,6 @@ from PySide6.QtGui import QKeySequence
 ACTIONS = {
     "general": [
         ("toggleVisibility", "最小化 / 恢复", "Minimize / restore", "Ctrl+B"),
-        ("toggleKnowledgePanel", "知识库面板", "Reference panel", "Ctrl+K"),
         ("resetView", "重新开始", "Start over", "Ctrl+R"),
         ("quitApp", "退出应用", "Quit", "Ctrl+Q"),
     ],

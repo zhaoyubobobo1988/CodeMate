@@ -289,11 +289,11 @@ def test_drag_dock_and_keep_answer_size_during_stream_and_reopen(qt_app, tmp_pat
         window._queue_capture(shot())
         window._set_solving(True)
         window._apply_event("delta", {"text": "题意与思路\n\n```cpp\n" + "int x;\n" * 60})
-        wait_until(lambda: window.stack.height() == 440 and window.height() > 600)
+        wait_until(lambda: window.answer.height() == 440 and window.height() > 600)
         before = window.geometry()
         drag(window.dock.bottom_left, 54, -120)
         assert window.geometry().right() == before.right()
-        assert window.width() == before.width() - 54 and window.stack.height() == 320
+        assert window.width() == before.width() - 54 and window.answer.height() == 320
         assert window.height() == before.height() - 120
         window._apply_event("delta", {"text": "return 0;\n```"})
         window._apply_event("done", {"id": "first"})
@@ -302,9 +302,9 @@ def test_drag_dock_and_keep_answer_size_during_stream_and_reopen(qt_app, tmp_pat
         wait_until(lambda: window.height() < 100)
         window.dock.summary.click()
         wait_until(lambda: window.height() > 400)
-        assert window.stack.height() == 320
+        assert window.answer.height() == 320
         assert window.answer.verticalScrollBar().value() == 0
-        assert window.followup_input.y() > window.stack.geometry().bottom()
+        assert window.followup_input.y() > window.answer.geometry().bottom()
         saved = Preferences.load(path)
         assert (saved.dock_width, saved.answer_height) == (window.width(), 320)
     finally:
@@ -315,10 +315,10 @@ def test_drag_dock_and_keep_answer_size_during_stream_and_reopen(qt_app, tmp_pat
     reopened.show()
     try:
         reopened._set_solving(True)
-        wait_until(lambda: reopened.stack.height() == 320)
+        wait_until(lambda: reopened.answer.height() == 320)
         assert reopened.width() == saved.dock_width
         QTest.mouseDClick(reopened.dock.bottom_grip, Qt.MouseButton.LeftButton)
-        wait_until(lambda: reopened.stack.height() < 320)
+        wait_until(lambda: reopened.answer.height() < 320)
         assert Preferences.load(path).answer_height == 0
     finally:
         reopened.close()
@@ -546,7 +546,7 @@ def test_settings_capture_rebind_conflict_restore_and_cancel(qt_app, tmp_path, m
     assert dialog.display.currentData() == QGuiApplication.primaryScreen().name()
     dialog.tabs.setCurrentIndex(1)
     dialog.groups.setCurrentIndex(1)
-    assert len(dialog.keys) == len(DEFAULTS) == len(set(DEFAULTS.values())) == 21
+    assert len(dialog.keys) == len(DEFAULTS) == len(set(DEFAULTS.values())) == 20
     field = dialog.keys["captureScreenshot"]
     assert dialog.screenshot_mode.isVisible()
     dialog.screenshot_mode.setCurrentText("局部截图")
@@ -907,15 +907,30 @@ def test_default_submit_after_capture_starts_an_independent_question(qt_app, tmp
     window.close()
 
 
-def test_reference_notes_opt_in_navigation_and_zoom(qt_app, tmp_path):
+def test_remove_legacy_knowledge_shortcut_without_changing_other_settings(qt_app, tmp_path):
+    path = tmp_path / "settings.json"
+    old = dict(DEFAULTS, toggleKnowledgePanel="Ctrl+F8", resetView="Ctrl+F9")
+    Preferences(shortcuts=old, instructions="检查边界条件").save(path)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("private notes", encoding="utf-8")
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    try:
+        assert window.prefs.shortcuts == dict(DEFAULTS, resetView="Ctrl+F9")
+        assert "Ctrl+F8" not in window._bindings and "Ctrl+K" not in window._bindings
+        assert all("知识库" not in action.text() for action in window.dock.more.menu().actions())
+        assert all("知识库" not in button.text() for button in window.findChildren(QPushButton))
+        assert window.prefs.form()["instructions"] == "编程题优先使用 JavaScript，题目另有要求时遵循题目。\n检查边界条件"
+        window.prefs.save(path)
+        assert "toggleKnowledgePanel" not in path.read_text(encoding="utf-8")
+        assert notes.read_text(encoding="utf-8") == "private notes"
+    finally:
+        window.close()
+
+
+def test_answer_navigation_and_zoom(qt_app, tmp_path):
     window = MainWindow(SolveClient("http://127.0.0.1:1"), tmp_path / "settings.json")
     window.show()
     ctrl = Qt.KeyboardModifier.ControlModifier
-    QTest.keyClick(window.answer, Qt.Key.Key_K, ctrl)
-    assert window.stack.currentIndex() == 1 and not window.attach_notes.isChecked()
-    window.notes.setPlainText("helper notes")
-    window.save_notes.click()
-    assert (tmp_path / "notes.txt").read_text() == "helper notes"
     window.answer.setPlainText("line\n" * 400)
     QTest.keyClick(window.answer, Qt.Key.Key_Period, ctrl)
     offset = window.answer.verticalScrollBar().value()
@@ -926,11 +941,12 @@ def test_reference_notes_opt_in_navigation_and_zoom(qt_app, tmp_path):
     assert window._font_size == 16
     QTest.keyClick(window.answer, Qt.Key.Key_0, ctrl)
     assert window._font_size == 15
-    assert "helper notes" not in window.prefs.form()["instructions"]
-    assert "helper notes" in window.prefs.form(window.notes.toPlainText())["instructions"]
-    with pytest.raises(ValueError, match="2000"):
-        window.prefs.form("a" * 2000)
     window.close()
+
+
+def test_language_counts_towards_instructions_limit():
+    with pytest.raises(ValueError, match="2000"):
+        Preferences(instructions="a" * 2000).form()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI")

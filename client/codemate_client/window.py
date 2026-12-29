@@ -3,8 +3,8 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QSize, QTimer, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
 from .answer import AnswerView
@@ -54,7 +54,6 @@ class MainWindow(QMainWindow):
         self.continue_button = ActionButton("follow")
         self.reset_button = QPushButton()
         self.settings_button = QPushButton()
-        self.knowledge_button = QPushButton()
         self.count_label = QLabel()
         self.count_label.setObjectName("countLabel")
         self.capture_notice = QLabel()
@@ -81,7 +80,6 @@ class MainWindow(QMainWindow):
         self.followup_input.returnPressed.connect(self.continue_button.click)
         self.reset_button.clicked.connect(self._reset)
         self.settings_button.clicked.connect(self.open_settings)
-        self.knowledge_button.clicked.connect(self._toggle_notes)
         self.tray.changed.connect(self._update_controls)
         self.capture.image_ready.connect(self._queue_capture)
         self.capture.failed.connect(self._show_capture_notice)
@@ -127,7 +125,6 @@ class MainWindow(QMainWindow):
         header.addWidget(self.purpose)
         header.addStretch()
         header.addWidget(self.health_label)
-        header.addWidget(self.knowledge_button)
         self.float_button = QPushButton("悬浮窗")
         self.float_button.clicked.connect(lambda: self.set_floating(True))
         header.addWidget(self.float_button)
@@ -283,30 +280,7 @@ class MainWindow(QMainWindow):
         self.context_label.hide()
         layout.addWidget(self.context_label)
         layout.addWidget(divider())
-        self.stack = QStackedWidget()
-        self.stack.addWidget(self.answer)
-        reference = QWidget()
-        refs = QVBoxLayout(reference)
-        refs.setContentsMargins(0, 0, 0, 0)
-        self.notes_tip = QLabel()
-        self.notes_tip.setObjectName("hint")
-        self.notes_tip.setWordWrap(True)
-        refs.addWidget(self.notes_tip)
-        self.notes = QPlainTextEdit()
-        refs.addWidget(self.notes, 1)
-        self.attach_notes = QCheckBox()
-        self.attach_notes.toggled.connect(self._reference_label)
-        refs.addWidget(self.attach_notes)
-        buttons = QHBoxLayout()
-        self.import_button = QPushButton()
-        self.import_button.clicked.connect(self._import_notes)
-        self.save_notes = QPushButton()
-        self.save_notes.clicked.connect(self._save_notes)
-        buttons.addWidget(self.import_button)
-        buttons.addWidget(self.save_notes)
-        refs.addLayout(buttons)
-        self.stack.addWidget(reference)
-        layout.addWidget(self.stack, 1)
+        layout.addWidget(self.answer, 1)
         layout.addWidget(self.answer_notice)
         self.compact_retry = QCheckBox("本次追问精简早期回答，保留题图、所有提问、最新代码和上次解答")
         self.compact_retry.hide()
@@ -332,7 +306,7 @@ class MainWindow(QMainWindow):
         self.tray.set_compact(enabled)
         if enabled:
             self.home.hide()
-            self.stack.setFixedHeight(94)
+            self.answer.setFixedHeight(94)
             self.dock.strip.addWidget(self.count_label, alignment=Qt.AlignmentFlag.AlignVCenter)
             self.dock.strip.addWidget(self.tray, 1)
             for button in (self.full_button, self.area_button, self.solve_button, self.continue_button):
@@ -344,8 +318,8 @@ class MainWindow(QMainWindow):
         else:
             self.dock.hide()
             self.setMinimumWidth(790)
-            self.stack.setMinimumHeight(0)
-            self.stack.setMaximumHeight(16777215)
+            self.answer.setMinimumHeight(0)
+            self.answer.setMaximumHeight(16777215)
             self.capture_header.addWidget(self.count_label)
             self.capture_buttons.addWidget(self.full_button, 1)
             self.capture_buttons.addWidget(self.area_button, 1)
@@ -422,12 +396,12 @@ class MainWindow(QMainWindow):
         if not self._folded and not self.answer_panel.isHidden():
             desired = self.prefs.answer_height
             if not desired:
-                content = 230 if self.stack.currentIndex() else int(self.answer.document().size().height()) + 8
+                content = int(self.answer.document().size().height()) + 8
                 desired = min(content, round(440 * self.prefs.height / 100))
             # Leave room for whichever toolbar, screenshots, settings and footer are visible.
-            overhead = height - self.stack.minimumHeight()
-            self.stack.setFixedHeight(max(94, min(desired, bounds.height() - overhead)))
-            height = overhead + self.stack.minimumHeight()
+            overhead = height - self.answer.minimumHeight()
+            self.answer.setFixedHeight(max(94, min(desired, bounds.height() - overhead)))
+            height = overhead + self.answer.minimumHeight()
         self.setFixedHeight(height)
         if self.geometry().bottom() > bounds.bottom():
             self.move(self.x(), max(bounds.top(), bounds.bottom() + 1 - self.height()))
@@ -438,17 +412,14 @@ class MainWindow(QMainWindow):
         self.dock.film.setVisible(bool(self.tray.count))
         self.options_panel.setVisible(self.dock.options.isChecked() or not self.save_notice.isHidden())
         self.answer_panel.setVisible(bool(self._solving or self._last_id or self.answer.source
-                                          or self.stack.currentIndex() or not self.answer_notice.isHidden()))
+                                          or not self.answer_notice.isHidden()))
         self.dock.settings.setEnabled(self.settings_button.isEnabled())
         self.dock.reset.setEnabled(self.reset_button.isEnabled())
-        self.dock.notes.setText(self.knowledge_button.text())
         has_content = not self.dock.film.isHidden() or not self.answer_panel.isHidden() or not self.capture_notice.isHidden()
         self.dock.summary.setVisible(has_content)
         if not has_content:
             self._folded = False
-        if self.stack.currentIndex():
-            status = "知识库"
-        elif self._solving:
+        if self._solving:
             status = "生成中"
         elif not self.answer_notice.isHidden() or not self.capture_notice.isHidden():
             status = "请查看"
@@ -461,57 +432,13 @@ class MainWindow(QMainWindow):
         self._schedule_fit()
 
     def _answer_rendered(self):
-        self.copy_code.setVisible(bool(self.answer.code) and not self._solving and not self.stack.currentIndex())
+        self.copy_code.setVisible(bool(self.answer.code) and not self._solving)
         self._schedule_fit()
 
     def _copy_code(self):
         QApplication.clipboard().setText(self.answer.code)
         self.copy_code.setText("已复制")
         QTimer.singleShot(1400, self, lambda: self.copy_code.setText("复制代码"))
-
-    def _toggle_notes(self):
-        self._folded = False
-        if not self.stack.currentIndex() and not self.notes.document().isModified():
-            path = self._path.with_name("notes.txt")
-            if path.exists():
-                try:
-                    self.notes.setPlainText(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError) as exc:
-                    self._answer_error(str(exc))
-        self.stack.setCurrentIndex(1 - self.stack.currentIndex())
-        self._reference_label()
-
-    def _reference_label(self):
-        s = self.prefs.say
-        show_notes = self.stack.currentIndex() == 1
-        name = s("知识库", "References")
-        title = s("上题解答", "Previous answer") if self._pending_batch() else s("解答", "Answer")
-        self.answer_title.setText(name if show_notes else title)
-        self.followup_input.setVisible(bool(self._last_id) and not show_notes)
-        self.knowledge_button.setText(s("返回解答", "Back to answer") if show_notes else
-                                      name + (s(" · 已附加", " · On") if self.attach_notes.isChecked() else ""))
-        self._answer_rendered()
-        self._refresh_dock()
-
-    def _import_notes(self):
-        options = QFileDialog.Option.DontUseNativeDialog if self.prefs.exclude_from_capture else QFileDialog.Option(0)
-        path, _ = QFileDialog.getOpenFileName(self, self.import_button.text(), "", "Text (*.txt *.md)", options=options)
-        if path:
-            try:
-                self.notes.appendPlainText(Path(path).read_text(encoding="utf-8-sig"))
-            except (OSError, ValueError) as exc:
-                self._answer_error(str(exc))
-
-    def _save_notes(self):
-        try:
-            self._path.parent.mkdir(exist_ok=True, parents=True)
-            self._path.with_name("notes.txt").write_text(self.notes.toPlainText(), encoding="utf-8")
-        except OSError as exc:
-            self._answer_error(str(exc))
-            return
-        self.notes.document().setModified(False)
-        self.stack.setCurrentIndex(0)
-        self._reference_label()
 
     def _apply_preferences(self, previous=None):
         p = self.prefs
@@ -534,14 +461,7 @@ class MainWindow(QMainWindow):
         self.answer.setAccessibleName(s("模型解答", "Solution"))
         self.answer_status.setText(s("解题完成 · 已保存", "Saved") if self._last_id else s("等待解题", "Ready"))
         self.health_label.setText(s("连接服务中", "Connecting"))
-        self.notes_tip.setText(s("勾选后将笔记加入本轮，合计最多 2000 字。取消勾选不会撤回历史轮次的资料，清空上下文请重新开始。",
-                                 "Local reference notes. Send only when checked, within the combined 2,000 character limit."))
-        self.import_button.setText(s("导入 TXT / MD", "Import TXT / MD"))
-        self.save_notes.setText(s("保存到本机", "Save locally"))
-        self.attach_notes.setText(s("本次会话解题时附加这些资料", "Include these notes in this session"))
-        self._reference_label()
-        for button, action in ((self.knowledge_button, "toggleKnowledgePanel"), (self.reset_button, "resetView")):
-            button.setToolTip(keys[action])
+        self.reset_button.setToolTip(keys["resetView"])
         self.screenshot_mode.setCurrentIndex(self.screenshot_mode.findData(p.screenshot_mode))
         self._update_capture_labels()
         self.solve_button.setText(f"独立解题\n{keys['processScreenshots']}")
@@ -623,7 +543,6 @@ class MainWindow(QMainWindow):
             (self.page_up, "m15 6-6 6 6 6"), (self.page_down, "m9 6 6 6-6 6"),
             (self.reset_button, "M3 4v6h6M4 10a8.5 8.5 0 1 1 1.5 8"),
             (self.copy_code, "M9 9h12v12H9zM5 15H3V3h12v2"),
-            (self.knowledge_button, "M12 6q-4-3-10-1v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"),
             (self.float_button, "M21 10V4H3v15h6M12 12h9v8h-9z"),
             (self.settings_button, "M3 7h3m4 0h11M3 17h11m4 0h3M6 4v6h4V4zM14 14v6h4v-6z"),
             (self.tray.preview_button, "M2 12q10-16 20 0-10 16-20 0ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"),
@@ -785,7 +704,7 @@ class MainWindow(QMainWindow):
         self.solve_button.setEnabled(unlocked and count > 0)
         self.continue_button.setEnabled(unlocked and bool(self._last_id))
         self.followup_input.setEnabled(unlocked)
-        self._reference_label()
+        self.followup_input.setVisible(bool(self._last_id))
         keys = self.prefs.shortcuts
         ask = keys["continueScreenshots"]
         new = keys["processScreenshots"]
@@ -796,6 +715,7 @@ class MainWindow(QMainWindow):
             else:
                 self.tray.set_language(self.capture.english)
         pending = self._pending_batch()
+        self.answer_title.setText(s("上题解答", "Previous answer") if pending else s("解答", "Answer"))
         self.followup_input.setPlaceholderText(
             "输入追问，按回车将新图补给上题" if pending else "输入追问后按回车，留空则复核上轮解答")
         if pending:
@@ -809,6 +729,8 @@ class MainWindow(QMainWindow):
         else:
             tip = "每次最多 9 张截图" if not count else f"双击预览    ·    {keys['deleteLastScreenshot']} 删末张"
         self.tray.hint.setText(tip)
+        self._answer_rendered()
+        self._refresh_dock()
 
     def _start_capture(self, *, region: bool):
         self.capture_notice.hide()
@@ -921,8 +843,6 @@ class MainWindow(QMainWindow):
         self._clear_context()
         self._discard_session()
         self._service.codex.close()
-        self.stack.setCurrentIndex(0)
-        self._reference_label()
         self.capture_notice.hide()
         self.answer_notice.hide()
         self.answer.setPlaceholderText(self._ready_placeholder)
@@ -934,8 +854,7 @@ class MainWindow(QMainWindow):
         images = () if followup and self._reviewing else self.tray.screenshots
         feedback = self.followup_input.text().strip() if followup else ""
         try:
-            fields = self.prefs.form(self.notes.toPlainText() if self.attach_notes.isChecked() else "",
-                                     self._last_id if followup else "")
+            fields = self.prefs.form(previous_id=self._last_id if followup else "")
         except ValueError as exc:
             self._answer_error(str(exc))
             return
@@ -945,7 +864,6 @@ class MainWindow(QMainWindow):
             self._answer_error(s("尚未连接支持自定义模型的本机服务，请确认服务已更新并启动。",
                                  "Connect to an updated local service before submitting custom profiles."))
             return
-        self.stack.setCurrentIndex(0)
         self._folded = False
         if followup and self.compact_retry.isVisible() and self.compact_retry.isChecked():
             fields["compact"] = "true"
@@ -961,8 +879,8 @@ class MainWindow(QMainWindow):
         else:
             self._discard_session()
             self._clear_context()
-        self._reference_label()
         self.answer_notice.hide()
+        self._update_controls()
         self.answer.setPlaceholderText("正在处理截图…" if not followup else "正在复核本题…")
         self.answer_status.setText(s("正在追问", "Following up") if followup else s("正在提交截图", "Submitting"))
         self._service.submit(images, fields)
@@ -1012,7 +930,7 @@ class MainWindow(QMainWindow):
             return False
         key = keystroke(event)
         action = self._bindings.get(key)
-        if watched in (self.notes, self.followup_input, self.instructions) and not event.modifiers():
+        if watched in (self.followup_input, self.instructions) and not event.modifiers():
             return False
         if not action and not (event.modifiers() & Qt.KeyboardModifier.ControlModifier
                                and protected_ctrl(self.prefs)):
@@ -1043,8 +961,6 @@ class MainWindow(QMainWindow):
                 self.showMinimized()
         elif action == "quitApp":
             self.close()
-        elif action == "toggleKnowledgePanel":
-            self.knowledge_button.click()
         elif action == "captureScreenshot":
             button = self.area_button if self.prefs.screenshot_mode == "area" else self.full_button
             button.click()
@@ -1057,8 +973,7 @@ class MainWindow(QMainWindow):
         elif action == "resetView":
             self.reset_button.click()
         elif action.startswith(("pagination", "scroll")):
-            editor = self.notes if self.stack.currentIndex() else self.answer
-            bar = editor.verticalScrollBar()
+            bar = self.answer.verticalScrollBar()
             step = bar.pageStep() if action.startswith("pagination") else max(1, bar.singleStep() * 3)
             bar.setValue(bar.value() + (-step if action in ("paginationPrevious", "scrollUp") else step))
         elif action.startswith("moveWindow"):

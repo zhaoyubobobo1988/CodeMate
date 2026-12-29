@@ -383,7 +383,7 @@ class SettingsDialog(QDialog):
             self.groups.addTab(scroll, title)
         self.global_keys = QCheckBox("全局截图、独立解题、继续解题、删图和最小化 / 恢复")
         self.global_keys.setChecked(d.global_keys)
-        self.global_extra_keys = QCheckBox("全局翻页、滚动、缩放、透明度、知识库、重新开始和退出")
+        self.global_extra_keys = QCheckBox("全局翻页、滚动、缩放、透明度、重新开始和退出")
         self.global_extra_keys.setChecked(d.global_extra_keys)
         self.global_move_keys = QCheckBox("全局移动窗口（仅悬浮条可见时）")
         self.global_move_keys.setChecked(d.global_move_keys)

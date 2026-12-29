@@ -55,7 +55,7 @@ class ResizeGrip(QWidget):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             window = self.window()
-            self.drag = (event.globalPosition().toPoint(), window.geometry(), window.stack.height())
+            self.drag = (event.globalPosition().toPoint(), window.geometry(), window.answer.height())
 
     def mouseMoveEvent(self, event):
         if self.drag:
@@ -138,7 +138,6 @@ class FloatingPane(QWidget):
                                  "M4 12h.2M12 12h.2M20 12h.2M4 11v2m8-2v2m8-2v2")
         menu = QMenu(self.more)
         self.settings = menu.addAction("模型与快捷键设置", owner.settings_button.click)
-        self.notes = menu.addAction("知识库", owner.knowledge_button.click)
         self.reset = menu.addAction("重新开始", owner.reset_button.click)
         menu.addSeparator()
         menu.addAction("打开完整工作台", lambda: owner.set_floating(False))

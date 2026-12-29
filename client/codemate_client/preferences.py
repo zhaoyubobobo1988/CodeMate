@@ -85,16 +85,14 @@ class Preferences:
             for key in keys
         ]]
 
-    def form(self, notes: str = "", previous_id: str = "") -> dict[str, str]:
+    def form(self, *, previous_id: str = "") -> dict[str, str]:
         parts = [f"编程题优先使用 {self.language}，题目另有要求时遵循题目。"]
         if self.instructions:
             parts.append(self.instructions)
-        if notes.strip():
-            parts.append("参考资料\n" + notes.strip())
         instructions = "\n".join(parts)
         if len(instructions) > 2000:
-            raise ValueError(self.say("编程语言、解题要求和参考资料合计超过 2000 字，请缩短后提交。",
-                                      "Shorten instructions and references to 2,000 characters combined."))
+            raise ValueError(self.say("编程语言和解题要求合计超过 2000 字，请缩短后提交。",
+                                      "Shorten the language preference and instructions to 2,000 characters combined."))
         fields = {"answer_language": self.answer_language, "instructions": instructions, "previous_id": previous_id}
         if self.provider == "codex":
             if not self.codex_model:
@@ -118,12 +116,14 @@ class Preferences:
         encoded = raw.pop("models_dpapi", "")
         prefs = cls(**raw, models=unprotect(encoded) if encoded else {})
         keys = prefs.shortcuts
-        if isinstance(keys, dict) and "captureFullscreen" in keys and "captureRegion" in keys:
-            # Keep Ctrl+H on its previous mode, or preserve the custom full-screen key.
-            full, area = keys.pop("captureFullscreen"), keys.pop("captureRegion")
-            if area == DEFAULTS["captureScreenshot"]:
-                prefs.screenshot_mode = "area"
-            keys["captureScreenshot"] = area if prefs.screenshot_mode == "area" else full
+        if isinstance(keys, dict):
+            keys.pop("toggleKnowledgePanel", None)
+            if "captureFullscreen" in keys and "captureRegion" in keys:
+                # Keep Ctrl+H on its previous mode, or preserve the custom full-screen key.
+                full, area = keys.pop("captureFullscreen"), keys.pop("captureRegion")
+                if area == DEFAULTS["captureScreenshot"]:
+                    prefs.screenshot_mode = "area"
+                keys["captureScreenshot"] = area if prefs.screenshot_mode == "area" else full
         if (prefs.language not in LANGUAGES or prefs.theme not in THEMES
                 or prefs.provider not in ("api", "codex") or not isinstance(prefs.codex_model, str)
                 or prefs.input_mode not in ("image", "text")
