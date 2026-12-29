@@ -1,0 +1,1018 @@
+import ctypes
+import json
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event, Thread
+from uuid import uuid4
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PySide6.QtCore import QElapsedTimer, QPoint, QRect, QSize, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog
+
+from codemate_client.capture import RegionOverlay, image_rectangle
+from codemate_client.floating import DEMO_ANSWER
+from codemate_client.preferences import Preferences
+from codemate_client.settings_dialog import ModelDialog, SettingsDialog
+from codemate_client.shortcuts import DEFAULTS
+from codemate_client.transport import ServerEvents, SolveClient
+from codemate_client.tray import ScreenshotTray
+from codemate_client.window import MainWindow
+
+
+@pytest.fixture(scope="session")
+def qt_app():
+    return QApplication.instance() or QApplication([])
+
+
+def shot():
+    image = QImage(160, 100, QImage.Format.Format_RGB32)
+    image.fill(QColor("#e8f4eb"))
+    return image
+
+
+def wait_until(condition, timeout=3000):
+    elapsed = QElapsedTimer()
+    elapsed.start()
+    while not condition() and elapsed.elapsed() < timeout:
+        QTest.qWait(20)
+    assert condition()
+
+
+def event(name, **data):
+    return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode("utf-8")
+
+
+def test_queue_holds_nine_images_and_previews_and_deletes(qt_app):
+    tray = ScreenshotTray()
+    tray.show()
+    for _ in range(9):
+        tray.add(shot())
+    assert tray.count == 9
+    with pytest.raises(ValueError, match="9 张"):
+        tray.add(shot())
+
+    tray.list.setCurrentRow(1)
+    tray.preview_button.click()
+    dialog = tray.findChild(QDialog, "previewDialog")
+    assert dialog.isVisible()
+    assert dialog.windowTitle().startswith("题图 2")
+    dialog.reject()
+
+    tray.delete_button.click()
+    assert tray.count == 8
+    assert tray.list.item(1).text() == "题图 2"
+    tray.add(shot())
+    assert tray.count == 9
+    tray.close()
+
+
+def test_logical_area_maps_to_high_dpi_pixels():
+    assert image_rectangle(QRect(10, 20, 30, 40), QSize(100, 100), QSize(150, 200)) == QRect(
+        15, 40, 45, 80
+    )
+    assert image_rectangle(QRect(-10, 30, 30, 70), QSize(50, 50), QSize(100, 100)) == QRect(
+        0, 60, 40, 40
+    )
+
+
+def test_region_drag_crops_frozen_pixels_and_escape_cancels(qt_app):
+    image = QImage(400, 300, QImage.Format.Format_RGB32)
+    image.fill(QColor("black"))
+    painter = QPainter(image)
+    painter.fillRect(QRect(50, 50, 100, 90), QColor("red"))
+    painter.end()
+    screen = QGuiApplication.primaryScreen()
+    overlay = RegionOverlay(screen, image)
+    overlay.resize(200, 150)
+    overlay.show()
+    QTest.mousePress(overlay, Qt.MouseButton.LeftButton, pos=QPoint(25, 25))
+    QTest.mouseMove(overlay, QPoint(74, 69))
+    QTest.mouseRelease(overlay, Qt.MouseButton.LeftButton, pos=QPoint(74, 69))
+    assert overlay.result() == QDialog.DialogCode.Accepted
+    assert overlay.cropped.size() == QSize(100, 90)
+    assert overlay.cropped.pixelColor(99, 89) == QColor("red")
+
+    cancelled = RegionOverlay(screen, image)
+    cancelled.show()
+    QTest.keyClick(cancelled, Qt.Key.Key_Escape)
+    assert cancelled.cropped is None
+    assert cancelled.result() == QDialog.DialogCode.Rejected
+
+
+def test_sse_parser_handles_split_utf8_and_partial_frames():
+    parser = ServerEvents()
+    stream = event("delta", text="一步") + event("done", id="result")
+    split = stream.index("一".encode("utf-8")) + 1
+    assert parser.feed(stream[:split]) == []
+    assert parser.feed(stream[split:]) == [
+        ("delta", {"text": "一步"}),
+        ("done", {"id": "result"}),
+    ]
+
+
+@pytest.mark.parametrize("floating", [False, True])
+def test_window_sends_nine_screenshots_and_displays_deltas_before_done(qt_app, tmp_path, floating):
+    release = Event()
+    received = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            body = b'{"status":"ok","image_solver_configured":true}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            received.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(event("started", id="result") + event("delta", text="先分析题干"))
+            self.wfile.flush()
+            if release.wait(5):
+                self.wfile.write(event("delta", text="\n再给出解法") + event("done", id="result"))
+                self.wfile.flush()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    service = SolveClient(f"http://127.0.0.1:{server.server_port}")
+    window = MainWindow(service, tmp_path / "settings.json")
+    window.set_floating(floating)
+    window.show()
+    try:
+        wait_until(lambda: window.health_label.text() == "服务在线")
+        for _ in range(9):
+            window.tray.add(shot())
+        assert not window.full_button.isEnabled()
+        assert not window.area_button.isEnabled()
+        window.solve_button.click()
+        wait_until(lambda: window.answer.toPlainText() == "先分析题干")
+        assert window.answer_status.text() == "正在接收解答"
+        assert not window.solve_button.isEnabled()
+        assert received[0][0] == "/api/solutions"
+        assert received[0][1].count(b'name="screenshots"') == 9
+        assert b'name="input_mode"\r\n\r\nimage' in received[0][1]
+        release.set()
+        wait_until(lambda: window.answer_status.text() == "解题完成 · 已保存")
+        assert window.answer.toPlainText() == "先分析题干\n再给出解法"
+        assert window.solve_button.isEnabled()
+    finally:
+        release.set()
+        window.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_floating_session_survives_switch_and_preserves_code(qt_app, tmp_path, monkeypatch):
+    service = SolveClient("http://127.0.0.1:1")
+    calls = []
+    monkeypatch.setattr(service, "submit", lambda images, fields: calls.append((images, fields)))
+    window = MainWindow(service, tmp_path / "settings.json")
+    window.set_floating(True)
+    window.show()
+    try:
+        wait_until(lambda: window.height() < 110)
+        assert window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
+        assert not window.dock.film.isVisible() and not window.answer_panel.isVisible()
+        window.dock.options.click()
+        assert window.language_picker.isVisible()
+        window.instructions.setPlainText("检查边界")
+        window.dock.options.click()
+        window._queue_capture(shot())
+        window._queue_capture(shot())
+        assert window.dock.film.isVisible() and not window.tray.list.isWrapping()
+        assert not window.dock.demo.isEnabled()
+        window.solve_button.click()
+        assert len(calls[0][0]) == 2 and "检查边界" in calls[0][1]["instructions"]
+        service.busy_changed.emit(True)
+        assert window.answer_panel.isVisible()
+        code = "def solve():\n\treturn 42"
+        raw = f"## 代码\n\n```python\n{code}\n```\n```text\n42\n```"
+        service.received.emit("delta", {"text": raw})
+        wait_until(lambda: "def solve" in window.answer.toPlainText())
+        assert not window.copy_code.isVisible()
+        service.received.emit("done", {"id": "first"})
+        service.busy_changed.emit(False)
+        assert window.copy_code.isVisible() and window.answer.code == code
+        if qt_app.platformName() == "offscreen":
+            window.copy_code.click()
+            assert qt_app.clipboard().text() == code
+        window.followup_input.setText("换个思路")
+        window.dock.more.menu().actions()[-1].trigger()
+        assert window.home.isVisible() and window.tray.list.isWrapping()
+        assert window.instructions.isVisible() and window.tray.count == 2
+        window.float_button.click()
+        assert window.dock.isVisible() and window.answer.source == raw
+        assert window.dock.actions.count() == 4
+        QTest.keyClick(window.followup_input, Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
+        images, fields = calls[-1]
+        assert images == () and fields["previous_id"] == "first" and fields["followup"] == "换个思路"
+        assert window.answer.source.startswith(raw)
+    finally:
+        window.close()
+
+
+def test_fold_hides_every_panel_through_stream_and_preserves_session(qt_app, tmp_path):
+    service = SolveClient("http://127.0.0.1:1")
+    window = MainWindow(service, tmp_path / "settings.json")
+    window.set_floating(True)
+    window.show()
+    try:
+        wait_until(lambda: window.height() < 100)
+        bar_size = window.size()
+        assert window.dock.options.isVisible() and not window.dock.summary.isVisible()
+        window.dock.options.click()
+        wait_until(lambda: window.options_panel.isVisible() and window.height() > bar_size.height())
+        assert not window.dock.summary.isVisible()
+        window.dock.options.click()
+        wait_until(lambda: window.size() == bar_size)
+        window.dock.options.click()
+        window._queue_capture(shot())
+        assert window.dock.summary.isVisible() and window.dock.summary.text() == "待解题"
+        service.busy_changed.emit(True)
+        service.received.emit("delta", {"text": "第一部分"})
+        wait_until(lambda: window.answer_panel.isVisible() and window.answer.toPlainText() == "第一部分")
+        window.dock.summary.click()
+        wait_until(lambda: window.size() == bar_size)
+        assert window.dock.bar.isVisible() and not window.dock.body.isVisible()
+        assert window.dock.summary.text() == "生成中"
+        assert window.full_button.isVisible() and not window.full_button.isEnabled()
+        service.received.emit("delta", {"text": "\n\n```python\nprint(42)\n```"})
+        service.received.emit("done", {"id": "saved"})
+        service.busy_changed.emit(False)
+        qt_app.processEvents()
+        assert window.size() == bar_size and window.dock.summary.text() == "已解答"
+        assert window.continue_button.isVisible() and window.continue_button.isEnabled()
+        window.dock.summary.click()
+        wait_until(lambda: window.answer_panel.isVisible() and window.height() > bar_size.height())
+        assert window.options_panel.isVisible() and window.dock.film.isVisible()
+        assert window.answer.code == "print(42)" and window._last_id == "saved"
+        window.followup_input.setText("换成循环")
+        window.dock.summary.click()
+        wait_until(lambda: window.size() == bar_size)
+        window.dock.summary.click()
+        assert window.followup_input.text() == "换成循环" and window.tray.count == 1
+        window.reset_button.click()
+        wait_until(lambda: window.size() == bar_size)
+        assert not window.dock.summary.isVisible() and window.dock.options.isVisible()
+    finally:
+        window.close()
+
+
+def test_local_demo_can_be_cancelled_and_never_submits(qt_app, tmp_path, monkeypatch):
+    service = SolveClient("http://127.0.0.1:1")
+    monkeypatch.setattr(service, "submit", lambda *_: pytest.fail("演示不能提交解题"))
+    window = MainWindow(service, tmp_path / "settings.json")
+    window.set_floating(True)
+    window.show()
+    try:
+        window.dock.demo.click()
+        assert window.tray.count == 2 and window._demo_timer.isActive()
+        assert window.dock.summary.isVisible()
+        window.dock.summary.click()
+        assert not window.dock.body.isVisible()
+        window.dock.demo.click()
+        assert not window._demo_timer.isActive() and not window.tray.count
+        window.dock.demo.click()
+        window.solve_button.click()
+        window.continue_button.click()
+        for _ in range(len(DEMO_ANSWER)):
+            if not window._demo_timer.isActive():
+                break
+            window._demo_step()
+        assert window.answer.source == DEMO_ANSWER
+        assert "return best;" in window.answer.code and window.copy_code.isVisible()
+        assert not window._last_id and not window.continue_button.isEnabled()
+        window.reset_button.click()
+        assert not window.answer_panel.isVisible() and not window.dock.film.isVisible()
+        assert not window.answer.source and window.full_button.isEnabled()
+    finally:
+        window.close()
+
+
+def test_click_two_corners_as_well_as_drag(qt_app):
+    overlay = RegionOverlay(QGuiApplication.primaryScreen(), shot())
+    overlay.resize(160, 100)
+    overlay.show()
+    QTest.mouseClick(overlay, Qt.MouseButton.LeftButton, pos=QPoint(90, 75))
+    assert overlay.cropped is None
+    QTest.mouseClick(overlay, Qt.MouseButton.LeftButton, pos=QPoint(21, 16))
+    assert overlay.cropped.size() == QSize(70, 60)
+
+
+@pytest.mark.parametrize("full,region,mode,shared", [
+    ("Ctrl+H", "Ctrl+Shift+H", "fullscreen", "Ctrl+H"),
+    ("Ctrl+Shift+H", "Ctrl+H", "area", "Ctrl+H"),
+    ("Ctrl+F7", "Ctrl+F8", "fullscreen", "Ctrl+F7"),
+])
+def test_merge_split_capture_shortcuts(tmp_path, full, region, mode, shared):
+    path = tmp_path / "settings.json"
+    old = {k: v for k, v in DEFAULTS.items() if k != "captureScreenshot"}
+    old["captureFullscreen"] = full
+    old["captureRegion"] = region
+    old["resetView"] = "Ctrl+F9"
+    path.write_text(json.dumps({"shortcuts": old}), encoding="utf-8")
+    prefs = Preferences.load(path)
+    assert prefs.screenshot_mode == mode
+    assert prefs.shortcuts["captureScreenshot"] == shared
+    assert prefs.shortcuts["resetView"] == "Ctrl+F9"
+    assert prefs.shortcuts.keys() == DEFAULTS.keys()
+    prefs.save(path)
+    assert Preferences.load(path) == prefs
+
+
+def test_capture_exclusion_follows_visible_windows_and_reopens(qt_app, tmp_path, monkeypatch):
+    from codemate_client import window as ui
+
+    path = tmp_path / "settings.json"
+    calls = {}
+    monkeypatch.setattr(ui, "supports_capture_exclusion", lambda: True)
+    monkeypatch.setattr(ui, "set_capture_exclusion", lambda widget, enabled: calls.update({widget: enabled}))
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    window.set_floating(True)
+    window.show()
+    try:
+        assert not window.privacy_toggle.isChecked() and not calls
+        window.dock.options.click()
+        # Windows UI Automation's Toggle action changes state without a click.
+        window.privacy_toggle.toggle()
+        assert calls[window] and Preferences.load(path).exclude_from_capture
+        assert window.isVisible() and window.windowOpacity() == 1
+        window._queue_capture(shot())
+        window.tray.preview_selected()
+        preview = window.tray.findChild(QDialog, "previewDialog")
+        assert calls[preview]
+        preview.reject()
+        overlay = RegionOverlay(window.screen(), shot())
+        overlay.show()
+        assert calls[overlay]
+        overlay.reject()
+        window.set_floating(False)
+        assert window.privacy_toggle.isChecked() and window.tray.count == 1
+    finally:
+        window.close()
+
+    reopened = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    reopened.show()
+    try:
+        assert calls[reopened] and reopened.privacy_toggle.isChecked()
+        dialog = SettingsDialog(reopened, reopened.prefs)
+        dialog.show()
+        assert calls[dialog]
+        dialog.hide()
+        reopened.privacy_toggle.click()
+        assert not calls[reopened] and not Preferences.load(path).exclude_from_capture
+        dialog.show()
+        assert not calls[dialog]
+        dialog.close()
+    finally:
+        reopened.close()
+
+
+def test_capture_exclusion_failure_does_not_claim_success(qt_app, tmp_path, monkeypatch):
+    from codemate_client import window as ui
+
+    def refuse(widget, enabled):
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(ui, "supports_capture_exclusion", lambda: True)
+    monkeypatch.setattr(ui, "set_capture_exclusion", refuse)
+    path = tmp_path / "settings.json"
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    window.show()
+    try:
+        window.privacy_toggle.click()
+        assert not window.privacy_toggle.isChecked() and not Preferences.load(path).exclude_from_capture
+        assert window.capture_notice.isVisible() and "无法开启隐形模式" in window.capture_notice.text()
+    finally:
+        window.close()
+
+
+def test_theme_picker_keeps_text_opaque_and_syncs_with_settings(qt_app, tmp_path):
+    path = tmp_path / "settings.json"
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    window.set_floating(True)
+    window.show()
+    try:
+        window.dock.options.click()
+        window._queue_capture(shot())
+        window.answer.set_source("```python\nprint(42)\n```")
+        window._zoom(1)
+        picker = window.theme_picker
+        assert picker.isVisible() and picker.buttons["light"].isChecked()
+        for name in ("dark", "transparent-black", "transparent-white", "light"):
+            picker.buttons[name].click()
+            qt_app.processEvents()
+            assert Preferences.load(path).theme == name
+            assert [key for key, button in picker.buttons.items() if button.isChecked()] == [name]
+            assert window.windowOpacity() == 1
+            surface = window.grab().toImage()
+            bar = surface.pixelColor(7, window.dock.bar.height() // 2)
+            assert (bar.alpha() < 100) == name.startswith("transparent")
+            if name == "light":
+                panel = surface.pixelColor(7, window.dock.film.mapTo(window, window.dock.film.rect().center()).y())
+                for tint in (bar, panel):
+                    assert tint.getRgb()[:3] == (255, 255, 255) and 135 <= tint.alpha() <= 210
+            white = name in ("dark", "transparent-white")
+            for color in (window.full_button.palette().buttonText().color(),
+                          window.area_button.palette().buttonText().color(),
+                          window.solve_button.palette().buttonText().color(),
+                          window.screenshot_mode.palette().text().color(),
+                          window.answer.palette().text().color()):
+                assert color.alpha() == 255 and (color.lightness() > 180) == white
+                assert color.red() == color.green() == color.blue()
+            assert window.answer.code == "print(42)" and window._font_size == 16
+        dialog = SettingsDialog(window, window.prefs)
+        dialog.theme.setCurrentIndex(dialog.theme.findData("transparent-white"))
+        dialog.accept()
+        assert picker.buttons["transparent-white"].isChecked()
+        window.set_floating(False)
+        assert picker.isVisible() and window.prefs.theme == "transparent-white"
+    finally:
+        window.close()
+
+
+def test_shared_capture_mode_on_dock_and_workspace(qt_app, tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    window.set_floating(True)
+    window.show()
+    captures = []
+    monkeypatch.setattr(window.capture, "start", lambda screen, region: captures.append(region))
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    try:
+        QTest.keyClick(window.full_button, Qt.Key.Key_H, ctrl)
+        window.dock.options.click()
+        assert window.screenshot_mode.isVisible()
+        window.screenshot_mode.setCurrentText("局部截图")
+        assert captures == [False]
+        assert Preferences.load(path).screenshot_mode == "area"
+        assert window.area_button.text() == "局部截图\nCtrl+H"
+        assert window.full_button.text() == "全屏截图"
+        window.dock.options.click()
+        QTest.keyClick(window.area_button, Qt.Key.Key_H, ctrl)
+        window.full_button.click()
+        window.set_floating(False)
+        assert window.screenshot_mode.currentText() == "局部截图"
+        QTest.keyClick(window.answer, Qt.Key.Key_H, ctrl)
+        window.screenshot_mode.setCurrentText("全屏截图")
+        window.area_button.click()
+        QTest.keyClick(window.answer, Qt.Key.Key_H, ctrl)
+        assert captures == [False, True, False, True, True, False]
+        assert Preferences.load(path).screenshot_mode == "fullscreen"
+    finally:
+        window.close()
+
+
+def test_settings_capture_rebind_conflict_restore_and_cancel(qt_app, tmp_path, monkeypatch):
+    path = tmp_path / "prefs.json"
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    window.show()
+    captures = []
+    monkeypatch.setattr(window.capture, "start", lambda screen, region: captures.append(region))
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    shift_ctrl = ctrl | Qt.KeyboardModifier.ShiftModifier
+    QTest.keyClick(window.answer, Qt.Key.Key_H, ctrl)
+    QTest.keyClick(window.answer, Qt.Key.Key_H, shift_ctrl)
+    assert captures == [False]
+    assert "Ctrl+H" in window.full_button.text() and window.area_button.text() == "局部截图"
+    assert window.solve_button.isVisible() and window.solve_button.text() == "独立解题\nCtrl+Enter"
+    assert window.continue_button.isVisible() and window.continue_button.text() == "继续解题\nCtrl+D"
+    assert not window.continue_button.isEnabled()
+    window.language_picker.setCurrentText("Python3")
+    window.instructions.setPlainText("  请给出用例  ")
+    dialog = SettingsDialog(window, window.prefs)
+    dialog.show()
+    assert [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())] == ["解题模型", "快捷键", "窗口与键盘"]
+    assert dialog.tabs.widget(2).isAncestorOf(dialog.display)
+    assert dialog.display.currentData() == QGuiApplication.primaryScreen().name()
+    dialog.tabs.setCurrentIndex(1)
+    dialog.groups.setCurrentIndex(1)
+    assert len(dialog.keys) == len(DEFAULTS) == len(set(DEFAULTS.values())) == 21
+    field = dialog.keys["captureScreenshot"]
+    assert dialog.screenshot_mode.isVisible()
+    dialog.screenshot_mode.setCurrentText("局部截图")
+    QTest.keyClick(field, Qt.Key.Key_R, ctrl)
+    assert not dialog.save_button.isEnabled()
+    assert dialog.keys["resetView"].property("invalid")
+    QTest.keyClick(field, Qt.Key.Key_Backspace)
+    assert not field.text() and not dialog.save_button.isEnabled()
+    QTest.keyClick(field, Qt.Key.Key_Control)
+    assert not field.text()
+    dialog.restore.click()
+    assert field.text() == "Ctrl+H"
+    QTest.keyClick(field, Qt.Key.Key_F7, ctrl)
+    assert dialog.save_button.isEnabled()
+    dialog.theme.setCurrentIndex(1)
+    dialog.width_slider.setValue(13)
+    dialog.save_button.click()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    prefs = Preferences.load(path)
+    assert prefs == window.prefs
+    assert prefs.language == "Python3" and prefs.theme == "dark"
+    assert prefs.display == dialog.display.currentData() and prefs.width == 130
+    assert prefs.instructions == "请给出用例"
+    assert prefs.answer_language == "简体中文" and window.settings_button.text() == "设置"
+    assert prefs.shortcuts["captureScreenshot"] == "Ctrl+F7"
+    assert prefs.screenshot_mode == window.screenshot_mode.currentData() == "area"
+    assert "Ctrl+F7" in window.area_button.text() and window.full_button.text() == "全屏截图"
+    previous = path.read_bytes()
+    editor = SettingsDialog(window, prefs)
+    editor.restore.click()
+    editor.screenshot_mode.setCurrentText("全屏截图")
+    editor.reject()
+    assert path.read_bytes() == previous and window.screenshot_mode.currentData() == "area"
+    window.close()
+    reopened = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    reopened.show()
+    captures.clear()
+    monkeypatch.setattr(reopened.capture, "start", lambda screen, region: captures.append(region))
+    QTest.keyClick(reopened.answer, Qt.Key.Key_H, ctrl)
+    QTest.keyClick(reopened.answer, Qt.Key.Key_H, shift_ctrl)
+    QTest.keyClick(reopened.answer, Qt.Key.Key_F7, ctrl)
+    reopened.screenshot_mode.setCurrentText("全屏截图")
+    QTest.keyClick(reopened.answer, Qt.Key.Key_F7, ctrl)
+    assert captures == [True, False]
+    reopened.close()
+
+
+def test_home_options_apply_immediately_and_remember_chinese_defaults(qt_app, tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ui_language": "en", "answer_language": "English",
+                                "language": "TypeScript", "instructions": "旧要求"}), encoding="utf-8")
+    service = SolveClient("http://127.0.0.1:1")
+    window = MainWindow(service, path)
+    window.show()
+    assert window.settings_button.text() == "设置"
+    assert window.language_picker.currentText() == "TypeScript" and window.language_picker.count() == 22
+    assert window.instructions.toPlainText() == "旧要求"
+    assert "简体中文" not in window.model_label.text() and "English" not in window.model_label.text()
+    assert set(window.findChildren(QComboBox)) == {window.screenshot_mode, window.language_picker}
+    assert all(control.isVisible() for control in (window.full_button, window.area_button,
+               window.language_picker, window.instructions, window.common_shortcuts))
+    window.language_picker.setCurrentText("Java")
+    assert Preferences.load(path).language == "Java"
+    window.instructions.setPlainText("检查边界条件")
+    wait_until(lambda: Preferences.load(path).instructions == "检查边界条件")
+    calls = []
+    monkeypatch.setattr(service, "submit", lambda shots, fields: calls.append(fields))
+    window._queue_capture(shot())
+    QTest.keyClick(window.instructions, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert calls[0]["answer_language"] == "简体中文"
+    assert "Java" in calls[0]["instructions"] and "检查边界条件" in calls[0]["instructions"]
+    service.received.emit("delta", {"text": "第一版"})
+    service.received.emit("done", {"id": "first"})
+    service.busy_changed.emit(False)
+    window.language_picker.setCurrentText("C++")
+    window.instructions.setPlainText("输出可运行代码")
+    window.continue_button.click()
+    assert calls[1]["previous_id"] == "first" and calls[1]["answer_language"] == "简体中文"
+    assert "C++" in calls[1]["instructions"] and "输出可运行代码" in calls[1]["instructions"]
+    window.close()
+    saved = Preferences.load(path)
+    assert saved.instructions == "输出可运行代码"
+
+
+def test_hotkeys_limit_review_new_batch_followup_and_reset(qt_app, tmp_path, monkeypatch):
+    service = SolveClient("http://127.0.0.1:1")
+    window = MainWindow(service, tmp_path / "settings.json")
+    window.show()
+    calls = []
+    monkeypatch.setattr(service, "submit", lambda shots, fields: calls.append((shots, fields)))
+    monkeypatch.setattr(window.capture, "start", lambda screen, region: window._queue_capture(shot()))
+    key = lambda k: QTest.keyClick(window.answer, k, Qt.KeyboardModifier.ControlModifier)
+    window.prefs.input_mode = "text"
+    window.prefs.instructions = "show tests"
+    window.prefs.language = "Java"
+    for _ in range(10):
+        key(Qt.Key.Key_H)
+    assert window.tray.count == 9
+    window.tray.list.setCurrentRow(0)
+    first = window.tray.screenshots[0]
+    key(Qt.Key.Key_L)
+    assert window.tray.count == 8 and window.tray.screenshots[0] is first
+    key(Qt.Key.Key_H)
+    key(Qt.Key.Key_D)
+    assert not calls
+    key(Qt.Key.Key_Return)
+    images, form = calls[0]
+    assert len(images) == 9 and form["input_mode"] == "text" and "previous_id" not in form
+    assert form["answer_language"] == "简体中文"
+    assert "Java" in form["instructions"] and "show tests" in form["instructions"]
+    service.busy_changed.emit(True)
+    key(Qt.Key.Key_L)
+    key(Qt.Key.Key_R)
+    key(Qt.Key.Key_Return)
+    assert len(calls) == 1 and window.tray.count == 9
+    service.received.emit("question", {"problem_statement": "test problem"})
+    service.received.emit("delta", {"text": "answer"})
+    service.received.emit("done", {"id": "first"})
+    service.busy_changed.emit(False)
+    assert "test problem" in window.answer.toPlainText()
+    assert window.continue_button.isEnabled() and window.followup_input.isVisible()
+    key(Qt.Key.Key_D)
+    assert calls[-1][0] == () and calls[-1][1]["previous_id"] == "first"
+    assert "followup" not in calls[-1][1]
+    service.received.emit("delta", {"text": "second reply"})
+    service.received.emit("done", {"id": "second"})
+    service.busy_changed.emit(False)
+    transcript = window.answer.toPlainText()
+    assert "test problem" in transcript and "answer" in transcript and "second reply" in transcript
+    window.followup_input.setText("检查边界条件")
+    QTest.keyClick(window.followup_input, Qt.Key.Key_Return)
+    assert calls[-1][0] == () and calls[-1][1]["previous_id"] == "second"
+    assert calls[-1][1]["followup"] == "检查边界条件"
+    service.received.emit("delta", {"text": "partial response"})
+    service.received.emit("error", {"message": "network error"})
+    service.busy_changed.emit(False)
+    assert window.followup_input.text() == "检查边界条件"
+    key(Qt.Key.Key_H)
+    assert window.tray.count == 1 and window.continue_button.isEnabled()
+    key(Qt.Key.Key_D)
+    assert len(calls[-1][0]) == 1 and calls[-1][1]["previous_id"] == "second"
+    assert "partial response" not in window.answer.toPlainText()
+    assert transcript in window.answer.toPlainText()
+    service.received.emit("error", {"message": "network error"})
+    key(Qt.Key.Key_D)
+    assert calls[-1][1]["previous_id"] == "second"
+    key(Qt.Key.Key_R)
+    assert window.tray.count == 0 and not window.answer.toPlainText()
+    assert not window.followup_input.text()
+    key(Qt.Key.Key_H)
+    assert not window.continue_button.isEnabled()
+    key(Qt.Key.Key_Return)
+    assert "previous_id" not in calls[-1][1]
+    window.close()
+
+
+def test_ctrl_arrows_move_folded_and_expanded_toolbar(qt_app, tmp_path):
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), tmp_path / "settings.json")
+    window.set_floating(True)
+    window.show()
+    try:
+        for expanded in (False, True):
+            window.dock.options.setChecked(expanded)
+            wait_until(lambda: (window.height() > 100) == expanded)
+            origin = window.screen().availableGeometry().topLeft() + QPoint(64, 80)
+            window.move(origin)
+            for key, delta in ((Qt.Key.Key_Left, QPoint(-32, 0)), (Qt.Key.Key_Right, QPoint(32, 0)),
+                               (Qt.Key.Key_Up, QPoint(0, -32)), (Qt.Key.Key_Down, QPoint(0, 32))):
+                before = window.pos()
+                QTest.keyClick(window.dock.options, key, Qt.KeyboardModifier.ControlModifier)
+                assert window.pos() == before + delta
+            assert window.pos() == origin and window.options_panel.isVisible() == expanded
+    finally:
+        window.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows global hotkeys")
+def test_global_movement_only_while_toolbar_visible(qt_app, tmp_path, monkeypatch):
+    registered = {}
+
+    def register(hwnd, number, flags, key):
+        registered[number] = (flags, key)
+        return True
+
+    monkeypatch.setattr(ctypes.windll.user32, "RegisterHotKey", register)
+    monkeypatch.setattr(ctypes.windll.user32, "UnregisterHotKey", lambda hwnd, number: registered.pop(number))
+    path = tmp_path / "settings.json"
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    window.set_floating(True)
+    window.show()
+    try:
+        dialog = SettingsDialog(window, window.prefs)
+        dialog.global_move_keys.setChecked(True)
+        dialog.accept()
+        assert Preferences.load(path).global_move_keys and not window.prefs.global_keys
+        assert set(registered.values()) == {(2, vk) for vk in (37, 38, 39, 40)}
+        window.hide()
+        assert not registered
+        window.show()
+        assert len(registered) == 4
+        window.set_floating(False)
+        assert not registered
+        window.set_floating(True)
+        assert len(registered) == 4
+    finally:
+        window.close()
+    assert not registered
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows global hotkeys")
+def test_move_key_conflict_keeps_capture_and_recovers_after_release(qt_app, tmp_path, monkeypatch):
+    busy = True
+    registered = set()
+
+    def register(hwnd, number, flags, key):
+        if busy and key == 38:
+            return False
+        registered.add(number)
+        return True
+
+    monkeypatch.setattr(ctypes.windll.user32, "RegisterHotKey", register)
+    monkeypatch.setattr(ctypes.windll.user32, "UnregisterHotKey", lambda hwnd, number: registered.remove(number))
+    monkeypatch.setattr(ctypes, "GetLastError", lambda: 1409)
+    path = tmp_path / "settings.json"
+    Preferences(global_keys=True, global_move_keys=True).save(path)
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    window.set_floating(True)
+    window.show()
+    try:
+        assert window._key_retry.isActive()
+        assert list(window._global.pending.values()) == ["moveWindowUp"]
+        assert "Ctrl+Up" in window.dock.brand.toolTip()
+        assert set(window._global.active.values()) == window._global.primary | {
+            "moveWindowLeft", "moveWindowRight", "moveWindowDown"}
+        busy = False
+        window._key_retry.timeout.emit()
+        assert not window._key_retry.isActive()
+        assert len(registered) == 9
+        window.hide()
+        assert set(window._global.active.values()) == window._global.minimized
+    finally:
+        window.close()
+    assert not registered
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows global hotkeys")
+def test_global_keys_dispatch_from_another_window(qt_app, tmp_path, monkeypatch):
+    registered = {}
+    busy = True
+
+    def register(hwnd, number, flags, key):
+        if busy and key == ord("L"):
+            return False
+        assert number not in registered
+        registered[number] = (flags, key)
+        return True
+
+    monkeypatch.setattr(ctypes.windll.user32, "RegisterHotKey", register)
+    monkeypatch.setattr(ctypes.windll.user32, "UnregisterHotKey", lambda hwnd, number: registered.pop(number))
+    monkeypatch.setattr(ctypes, "GetLastError", lambda: 1409)
+    path = tmp_path / "settings.json"
+    service = SolveClient("http://127.0.0.1:1")
+    window = MainWindow(service, path)
+    window.set_floating(True)
+    window.show()
+    calls = []
+    monkeypatch.setattr(service, "submit", lambda shots, fields: calls.append((len(shots), fields.get("previous_id"))))
+    monkeypatch.setattr(window.capture, "start", lambda screen, region: window._queue_capture(shot()))
+
+    def send(key):
+        number = next(n for n, combo in registered.items() if combo == (0x4002, key))
+        msg = ctypes.wintypes.MSG(message=0x0312, wParam=number, lParam=2 | key << 16)
+        assert window.nativeEvent(b"windows_generic_MSG", ctypes.addressof(msg)) == (True, 0)
+
+    other = QDialog()
+    try:
+        dialog = SettingsDialog(window, window.prefs)
+        dialog.global_keys.setChecked(True)
+        dialog.global_move_keys.setChecked(True)
+        dialog.global_extra_keys.setChecked(True)
+        dialog.accept()
+        other.show()
+        other.activateWindow()
+        qt_app.processEvents()
+        assert not window.isActiveWindow()
+        assert Preferences.load(path) == window.prefs
+        assert set(window._global.active.values()) == DEFAULTS.keys() - {"deleteLastScreenshot"}
+        assert "Ctrl+L" in window.dock.brand.toolTip()
+        send(13)
+        send(ord("D"))
+        assert not calls
+        send(ord("H"))
+        send(13)
+        service.busy_changed.emit(True)
+        send(13)
+        send(ord("H"))
+        assert calls == [(1, None)] and window.tray.count == 1
+        service.received.emit("done", {"id": "first"})
+        service.busy_changed.emit(False)
+        send(ord("D"))
+        assert calls[-1] == (0, "first")
+        service.received.emit("done", {"id": "second"})
+        busy = False
+        window._key_retry.timeout.emit()
+        assert set(window._global.active.values()) == DEFAULTS.keys()
+        assert not window._key_retry.isActive()
+        send(ord("H"))
+        send(ord("H"))
+        send(ord("L"))
+        send(ord("D"))
+        assert calls[-1] == (1, "second")
+        other.setModal(True)
+        other.hide()
+        other.show()
+        send(ord("H"))
+        assert window.tray.count == 1
+        other.close()
+        editor = SettingsDialog(window, window.prefs)
+        editor.keys["continueScreenshots"].setText("Ctrl+F8")
+        editor.global_extra_keys.setChecked(False)
+        editor.global_move_keys.setChecked(False)
+        editor.accept()
+        assert set(window._global.active.values()) == window._global.primary
+        assert (0x4002, ord("D")) not in registered.values()
+        assert (0x4002, 0x77) in registered.values()
+    finally:
+        other.close()
+        window.close()
+    assert not registered
+
+
+def test_default_submit_after_capture_starts_an_independent_question(qt_app, tmp_path, monkeypatch):
+    service = SolveClient("http://127.0.0.1:1")
+    window = MainWindow(service, tmp_path / "settings.json")
+    window.show()
+    calls = []
+    monkeypatch.setattr(service, "submit", lambda shots, fields: calls.append((shots, fields)))
+    window._queue_capture(shot())
+    window.solve_button.click()
+    service.received.emit("delta", {"text": "previous answer"})
+    service.received.emit("done", {"id": "first"})
+    service.busy_changed.emit(False)
+    window.followup_input.setText("old draft")
+    window._queue_capture(shot())
+    window._queue_capture(shot())
+    assert window.tray.count == 2 and window.solve_button.text() == "独立解题\nCtrl+Enter"
+    assert window.continue_button.isEnabled() and window.continue_button.text() == "继续解题\nCtrl+D"
+    QTest.keyClick(window.answer, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    images, fields = calls[-1]
+    assert len(images) == 2 and "previous_id" not in fields and "followup" not in fields
+    assert not window.answer.toPlainText() and not window.followup_input.text()
+    service.received.emit("delta", {"text": "new answer"})
+    service.received.emit("done", {"id": "new"})
+    service.busy_changed.emit(False)
+    QTest.keyClick(window.followup_input, Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
+    assert calls[-1][0] == () and calls[-1][1]["previous_id"] == "new"
+    assert "previous answer" not in window.answer.toPlainText()
+    window.close()
+
+
+def test_reference_notes_opt_in_navigation_and_zoom(qt_app, tmp_path):
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), tmp_path / "settings.json")
+    window.show()
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    QTest.keyClick(window.answer, Qt.Key.Key_K, ctrl)
+    assert window.stack.currentIndex() == 1 and not window.attach_notes.isChecked()
+    window.notes.setPlainText("helper notes")
+    window.save_notes.click()
+    assert (tmp_path / "notes.txt").read_text() == "helper notes"
+    window.answer.setPlainText("line\n" * 400)
+    QTest.keyClick(window.answer, Qt.Key.Key_Period, ctrl)
+    offset = window.answer.verticalScrollBar().value()
+    assert offset > 0
+    QTest.keyClick(window.answer, Qt.Key.Key_Semicolon, ctrl)
+    assert window.answer.verticalScrollBar().value() < offset
+    QTest.keyClick(window.answer, Qt.Key.Key_Equal, ctrl)
+    assert window._font_size == 16
+    QTest.keyClick(window.answer, Qt.Key.Key_0, ctrl)
+    assert window._font_size == 15
+    assert "helper notes" not in window.prefs.form()["instructions"]
+    assert "helper notes" in window.prefs.form(window.notes.toPlainText())["instructions"]
+    with pytest.raises(ValueError, match="2000"):
+        window.prefs.form("a" * 2000)
+    window.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI")
+@pytest.mark.parametrize("provider", ["api", "codex"])
+def test_resume_completed_only_no_resubmit_after_reset(qt_app, tmp_path, monkeypatch, provider):
+    path = tmp_path / "preferences.json"
+    Preferences(provider=provider, codex_model="test-vision").save(path)
+    def start():
+        win = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+        win.set_floating(True)
+        win.show()
+        return win
+    win = start()
+    win._apply_event("delta", {"text": "上次程序 print(42)"})
+    win._apply_event("done", {"id":"last","context_id":"root","rounds":2,"images":3})
+    win._apply_event("delta", {"text": "未完成的回答"})
+    win._apply_event("error", {"message": "断线"})
+    win.close()
+    assert b"print(42)" not in path.with_suffix(".session").read_bytes()
+    win = start()
+    calls = []
+    monkeypatch.setattr(win._service, "submit", lambda imgs, fields:calls.append((imgs,fields)))
+    assert win._last_id == "last" and win._folded and not win.tray.count
+    assert "第 2 轮" in win.context_label.text() and "3 张" in win.context_label.text()
+    assert "未完成" not in win.answer.source and "print(42)" in win.answer.source
+    QTest.keyClick(win.answer, Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
+    assert not win._folded and calls[-1][0] == () and calls[-1][1]["previous_id"] == "last"
+    win._apply_event("error", {"stage":"context_limit","message":"长度超限"})
+    assert win.compact_retry.isVisible()
+    win.compact_retry.setChecked(True)
+    win.continue_button.click()
+    assert calls[-1][1]["compact"] == "true"
+    win._reset()
+    win.close()
+    win = start()
+    assert not win._last_id and not win.continue_button.isEnabled() and not win.answer.source
+    win.close()
+
+
+def test_use_local_codex_matches_model_without_overwriting_manual_choice(qt_app, tmp_path):
+    path = tmp_path / "settings.json"
+    Preferences(codex_model="manual").save(path)
+    service = SolveClient("http://127.0.0.1:1")
+    window = MainWindow(service, path)
+    service.codex.detect = lambda: service.codex.catalog.emit(["manual", "mine"], "mine", "已匹配本机配置。")
+    dialog = SettingsDialog(window, window.prefs)
+    try:
+        dialog.use_codex.click()
+        assert dialog.provider.currentData() == "codex" and dialog.codex_model.currentText() == "mine"
+        assert Preferences.load(path).provider == "api" and "已匹配" in dialog.codex_status.text()
+        dialog.codex_model.setCurrentText("manual")
+        dialog.refresh_codex.click()
+        assert dialog.codex_model.currentText() == "manual"
+        dialog.use_codex.click()
+        dialog.accept()
+        prefs = Preferences.load(path)
+        assert (prefs.provider, prefs.codex_model) == ("codex", "mine")
+    finally:
+        window.close()
+
+
+def test_codex_switch_and_no_api_fallback(qt_app, tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    Preferences(input_mode="text").save(path)
+    service = SolveClient("http://127.0.0.1:1")
+    window = MainWindow(service, path)
+    service.codex.detect = lambda: service.codex.catalog.emit(["vision"], "vision", "")
+    dialog = SettingsDialog(window, window.prefs)
+    dialog.provider.setCurrentIndex(dialog.provider.findData("codex"))
+    assert dialog.codex_model.currentText() == "vision" and dialog.add_model.isHidden()
+    dialog.accept()
+    assert Preferences.load(path).provider == "codex"
+    calls = []
+    monkeypatch.setattr(service.codex, "submit", lambda shots, fields: calls.append(fields))
+    window._queue_capture(shot())
+    window.solve_button.click()
+    assert calls[0]["codex_model"] == "vision" and calls[0]["input_mode"] == "image"
+    assert "extractor_id" not in calls[0] and "solver_id" not in calls[0]
+    service.codex.received.emit("delta", {"text": "已答"})
+    service.codex.received.emit("done", {"id": "answer"})
+    service.codex.busy_changed.emit(False)
+    service.codex.detect = lambda: service.codex.catalog.emit([], "", "未登录")
+    change = SettingsDialog(window, window.prefs)
+    change.accept()
+    assert not change.result() and change.codex_status.text() == "未登录"
+    change.provider.setCurrentIndex(change.provider.findData("api"))
+    change.accept()
+    assert not window.continue_button.isEnabled() and window.tray.count == 1
+    assert window.answer.source == "已答"
+    restored = Preferences.load(path)
+    assert restored.provider == "api" and restored.input_mode == "text"
+    assert restored.codex_model == "vision" and "codex_model" not in restored.form()
+    window.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI")
+def test_custom_model_profile_protected_and_routed(qt_app, tmp_path):
+    path = tmp_path / "settings.json"
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    dialog = SettingsDialog(window, window.prefs)
+    editor = ModelDialog(dialog, {})
+    editor.url.setText("https://example.test/v1")
+    editor.key.setText("unit-test-private-value")
+    editor.name.setText("Test")
+    editor.model.setText("model-1")
+    editor.headers.setPlainText('{"X-Org": 42}')
+    editor.accept()
+    assert not editor.result()
+    editor.headers.setPlainText('{"X-Org":"test-header"}')
+    editor.extra.setPlainText('{"messages": []}')
+    editor.accept()
+    assert not editor.result()
+    editor.extra.setPlainText('{"temperature": 0.2}')
+    editor.accept()
+    assert editor.result()
+    uid = str(uuid4())
+    dialog.draft.models[uid] = {**editor.profile, "region": "cn"}
+    dialog._fill_models(uid, "")
+    assert not dialog.route.isEnabled() and dialog.route.currentData() == "text"
+    assert dialog.extractor.count() == 1
+    dialog.region.setCurrentIndex(1)
+    assert dialog.solver.count() == 1
+    dialog.region.setCurrentIndex(0)
+    dialog.solver.setCurrentIndex(1)
+    dialog.accept()
+    saved = path.read_text(encoding="utf-8")
+    assert "unit-test-private-value" not in saved and "test-header" not in saved
+    loaded = Preferences.load(path)
+    assert loaded.models[uid]["api_key"] == "unit-test-private-value"
+    assert loaded.form()["solver_id"] == uid
+    assert "unit-test-private-value" not in str(loaded.form())
+    window.close()

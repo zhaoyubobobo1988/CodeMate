@@ -1,0 +1,45 @@
+/* Clearer floating surfaces inherit the light or dark text and icons. */
+QFrame#floatingBar {
+    background: rgba(255,255,255,82); border: 1px solid rgba(55,55,55,87);
+}
+QFrame#film, QFrame#panel {
+    background: rgba(255,255,255,42); border: 1px solid rgba(48,48,48,84);
+}
+QFrame#panel QComboBox, QFrame#panel QPlainTextEdit, QFrame#panel QLineEdit,
+QPushButton#copyCode, QFrame#film QPushButton {
+    background: rgba(255,255,255,38); border-color: rgba(50,50,50,70);
+}
+QFrame#floatingBar QPushButton[activeMode="true"]:enabled, QFrame#floatingBar QPushButton#solve:enabled,
+QFrame#floatingBar QPushButton#dockSummary {
+    background: rgba(255,255,255,56); border-color: rgba(60,60,60,70);
+}
+QFrame#floatingBar QPushButton:hover, QFrame#floatingBar QPushButton:checked,
+QFrame#panel QPushButton:hover, QFrame#film QPushButton:hover { background: rgba(255,255,255,83); }
+QFrame#themePicker { background: transparent; border-color: rgba(60,60,60,75); }
+QFrame#themePicker QPushButton:checked { background: rgba(255,255,255,171); border-color: #999; }
+QFrame#divider { background: rgba(38,38,38,75); }
+
+QWidget[theme="transparent-white"] QFrame#floatingBar {
+    background: rgba(255,255,255,46); border-color: rgba(255,255,255,98);
+}
+QWidget[theme="transparent-white"] QFrame#film, QWidget[theme="transparent-white"] QFrame#panel {
+    background: rgba(18,18,18,54); border-color: rgba(255,255,255,92);
+}
+QWidget[theme="transparent-white"] QFrame#panel QComboBox,
+QWidget[theme="transparent-white"] QFrame#panel QPlainTextEdit,
+QWidget[theme="transparent-white"] QFrame#panel QLineEdit,
+QWidget[theme="transparent-white"] QPushButton#copyCode,
+QWidget[theme="transparent-white"] QFrame#film QPushButton {
+    background: rgba(0,0,0,18); border-color: rgba(255,255,255,88);
+}
+QWidget[theme="transparent-white"] QFrame#floatingBar QPushButton[activeMode="true"]:enabled,
+QWidget[theme="transparent-white"] QFrame#floatingBar QPushButton#solve:enabled,
+QWidget[theme="transparent-white"] QFrame#floatingBar QPushButton#dockSummary {
+    color: white; border-color: rgba(255,255,255,116); background: rgba(255,255,255,22);
+}
+QWidget[theme="transparent-white"] QFrame#floatingBar QPushButton:disabled { color: #b5b5b5; }
+QWidget[theme="transparent-white"] QFrame#divider { background: rgba(255,255,255,72); }
+QWidget[theme="transparent-white"] QFrame#themePicker { border-color: rgba(255,255,255,90); }
+QWidget[theme="transparent-white"] QFrame#themePicker QPushButton:checked {
+    background: rgba(255,255,255,38); border-color: #cfcfcf;
+}

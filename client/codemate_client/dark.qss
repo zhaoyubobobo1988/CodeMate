@@ -1,0 +1,69 @@
+QWidget { color: #f1f1f1; }
+QWidget#workspace, QDialog { background: #171717; }
+QLabel#brand, QFrame#floatingBar QLabel#brand, QLabel#panelHeading { color: #ffffff; }
+QLabel#fieldTitle { color: #dadada; }
+QFrame#divider { background: rgba(255,255,255,48); }
+QLabel#caption, QLabel#answerStatus, QLabel#hint { color: #c2c2c2; }
+QLabel#warning { color: #ffa28d; }
+QFrame#panel, QTabWidget::pane, QScrollArea > QWidget > QWidget {
+    background: #272727; border-color: #4e4e4e;
+}
+QLabel#connectionState, QLabel#countLabel { color: #e6e6e6; background: #3f3f3f; }
+QLabel#connectionState[state="pending"], QLabel#captureNotice, QLabel#answerNotice {
+    color: #f7d4a8; background: #46392c; border-color: #674e36;
+}
+QLabel#connectionState[state="offline"] { background: #4b3431; color: #ffbcaf; }
+QTabBar::tab { color: #c7c7c7; }
+QTabBar::tab:selected { color: #dedede; border-color: #b7b7b7; }
+QTabBar::tab:hover { background: #383838; }
+QFrame#queueEmpty, QListWidget#shots, QPlainTextEdit, QLineEdit {
+    color: #f4f4f4; background: #1c1c1c; border-color: #5a5a5a;
+}
+QTextEdit#answerEditor { color: #f1f1f1; }
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit#answerEditor:focus, QComboBox:focus { border-color: #c2c2c2; }
+QMenu { background: #282828; border-color: #5e5e5e; color: #f4f4f4; }
+QMenu::separator { background: #484848; }
+QFrame#floatingBar, QFrame#film, QWidget#floatingPane QFrame#panel {
+    background: rgba(27,27,27,214); border-color: rgba(255,255,255,76);
+}
+QFrame#floatingBar QPushButton, QFrame#floatingBar QPushButton#demo { color: #ffffff; }
+QFrame#floatingBar QPushButton#dockSummary, QFrame#floatingBar QPushButton[activeMode="true"]:enabled,
+QFrame#floatingBar QPushButton#solve:enabled, QPushButton#copyCode {
+    color: #eaeaea; background: #4b4b4b;
+}
+QFrame#floatingBar QPushButton#dockSummary:hover, QFrame#floatingBar QPushButton[activeMode="true"]:enabled:hover,
+QFrame#floatingBar QPushButton#solve:enabled:hover, QPushButton#copyCode:hover,
+QPushButton#pageButton:hover, QPushButton#resetAnswer:hover { background: #5d5d5d; }
+QFrame#floatingBar QPushButton[close="true"]:hover { background: #823f4b; }
+QFrame#floatingBar QPushButton:hover, QFrame#floatingBar QPushButton:checked,
+QFrame#themePicker QPushButton:hover, QMenu::item:selected { background: rgba(255,255,255,36); }
+QFrame#floatingBar QPushButton:disabled, QFrame#floatingBar QPushButton#demo:disabled { color: #a7a7a7; }
+QFrame#themePicker { background: #373737; border-color: #595959; }
+QFrame#themePicker QPushButton:checked { background: #5a5a5a; border-color: #b2b2b2; }
+QListWidget#shots::item { background: #2b2b2b; border-color: #494949; }
+QListWidget#shots::item:selected { color: #fff; background: #4e4e4e; border-color: #bfbfbf; }
+QPushButton, QComboBox, QComboBox QAbstractItemView { color: #f2f2f2; background: #343434; border-color: #686868; }
+QPushButton:hover { background: #494949; }
+QWidget#workspace QPushButton[activeMode="true"]:enabled { color: #e7e7e7; background: #3d3d3d; border-color: #808080; }
+QWidget#workspace QPushButton[capture="true"]:enabled:hover { background: #505050; }
+QPushButton#deleteButton:enabled { color: #ffb298; }
+QPushButton[solve="true"], QPushButton#primary { color: #fff; background: #5e5e5e; border-color: #969696; }
+QPushButton[solve="true"]:hover, QPushButton#primary:hover { background: #6d6d6d; }
+QPushButton:disabled, QComboBox:disabled, QPushButton[solve="true"]:disabled, QPushButton#primary:disabled {
+    background: #303030; color: #a5a5a5; border-color: #3f3f3f;
+}
+QCheckBox:disabled { color: #a5a5a5; }
+QSlider::groove:horizontal { background: #494949; }
+QSlider::sub-page:horizontal, QSlider::handle:horizontal { background: #b4b4b4; }
+QScrollBar::handle:vertical { background: #5b5b5b; }
+QWidget#floatingPane QLabel#hint, QWidget#floatingPane QLabel#answerStatus { color: #d1d1d1; }
+QWidget#floatingPane QLineEdit, QWidget#floatingPane QPlainTextEdit, QWidget#floatingPane QComboBox,
+QFrame#film QPushButton, QWidget#floatingPane QPushButton#copyCode {
+    color: #f6f6f6; background: rgba(255,255,255,17); border-color: rgba(255,255,255,61);
+}
+QWidget#floatingPane QLineEdit:focus, QWidget#floatingPane QPlainTextEdit:focus,
+QWidget#floatingPane QComboBox:focus { border-color: rgba(255,255,255,135); }
+QFrame#film QPushButton:hover, QWidget#floatingPane QComboBox:hover,
+QWidget#floatingPane QPushButton#copyCode:hover { background: rgba(255,255,255,42); }
+QFrame#film QListWidget#shots::item { color: #e5e5e5; background: rgba(255,255,255,15); }
+QFrame#film QListWidget#shots::item:selected { color: #fff; background: rgba(255,255,255,33); border-color: #c0c0c0; }
