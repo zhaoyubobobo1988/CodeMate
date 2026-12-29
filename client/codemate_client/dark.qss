@@ -26,7 +26,7 @@ QMenu::separator { background: #484848; }
 QFrame#floatingBar, QFrame#film, QWidget#floatingPane QFrame#panel {
     background: rgba(27,27,27,214); border-color: rgba(255,255,255,76);
 }
-QFrame#floatingBar QPushButton, QFrame#floatingBar QPushButton#demo { color: #ffffff; }
+QFrame#floatingBar QPushButton { color: #ffffff; }
 QFrame#floatingBar QPushButton#dockSummary, QFrame#floatingBar QPushButton[activeMode="true"]:enabled,
 QFrame#floatingBar QPushButton#solve:enabled, QPushButton#copyCode {
     color: #eaeaea; background: #4b4b4b;
@@ -37,7 +37,7 @@ QPushButton#pageButton:hover, QPushButton#resetAnswer:hover { background: #5d5d5
 QFrame#floatingBar QPushButton[close="true"]:hover { background: #823f4b; }
 QFrame#floatingBar QPushButton:hover, QFrame#floatingBar QPushButton:checked,
 QFrame#themePicker QPushButton:hover, QMenu::item:selected { background: rgba(255,255,255,36); }
-QFrame#floatingBar QPushButton:disabled, QFrame#floatingBar QPushButton#demo:disabled { color: #a7a7a7; }
+QFrame#floatingBar QPushButton:disabled { color: #a7a7a7; }
 QFrame#themePicker { background: #373737; border-color: #595959; }
 QFrame#themePicker QPushButton:checked { background: #5a5a5a; border-color: #b2b2b2; }
 QListWidget#shots::item { background: #2b2b2b; border-color: #494949; }

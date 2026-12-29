@@ -7,10 +7,10 @@ Name "CodeMate"
 OutFile "CodeMate-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\CodeMate"
 SetCompressor zlib
-VIProductVersion "0.1.1.0"
+VIProductVersion "0.1.2.0"
 VIAddVersionKey "ProductName" "CodeMate"
 VIAddVersionKey "FileDescription" "CodeMate 安装程序"
-VIAddVersionKey "FileVersion" "0.1.1"
+VIAddVersionKey "FileVersion" "0.1.2"
 VIAddVersionKey "LegalCopyright" "CodeMate"
 
 !define MUI_ICON "CodeMate.ico"
@@ -56,7 +56,7 @@ Section
   CreateShortcut "$SMPROGRAMS\CodeMate.lnk" "$INSTDIR\CodeMate.exe"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "CodeMate"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\CodeMate.exe"
-  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "0.1.1"
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "0.1.2"
   WriteRegStr HKCU "${UNINSTALL}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1

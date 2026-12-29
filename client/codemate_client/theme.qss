@@ -92,7 +92,6 @@ QFrame#floatingBar QPushButton#dockSummary:hover { background: rgba(255,255,255,
 QFrame#floatingBar QPushButton#dockTool { border-radius: 14px; }
 QFrame#floatingBar QPushButton[close="true"]:hover { background: rgba(255,220,216,213); }
 QPushButton#dockTool::menu-indicator { image: none; width: 0; }
-QFrame#floatingBar QPushButton#demo { font-size: 12px; }
 QFrame#film QListWidget#shots { padding: 1px; border: none; background: transparent; font-size: 11px; }
 QFrame#film QListWidget#shots::item { padding: 2px; font-size: 11px; background: rgba(255,255,255,105); }
 QFrame#film QListWidget#shots::item:selected { background: rgba(255,255,255,178); border-color: #787878; }

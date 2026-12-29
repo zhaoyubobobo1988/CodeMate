@@ -97,10 +97,15 @@ def stage(folder):
                     shutil.copyfile(item, target / item.name)
             subprocess.run(["uv", "export", "--locked", "--no-dev", "--no-emit-project", "--no-header"],
                            cwd=source.parent, stdout=file, check=True)
+    packages = runtime / "Lib/site-packages"
     subprocess.run(["uv", "pip", "install", "--python", runtime / "python.exe", "--require-hashes",
-                    "--only-binary", ":all:", "--link-mode", "copy", "--target", runtime / "Lib/site-packages",
+                    "--only-binary", ":all:", "--link-mode", "copy", "--target", packages,
                     "-r", requirements],
                    check=True)
+    # uv's generated CLI launchers embed the absolute staging path. CodeMate
+    # imports the packages and starts uvicorn as a module, never via these stubs.
+    for stub in (packages / "bin").glob("*.exe"):
+        stub.unlink()
     compile_launcher(folder)
     shutil.copyfile(ROOT / "tools/试用说明.txt", folder / "使用说明.txt")
 
@@ -116,10 +121,15 @@ def build():
         archive = folder.parent / name
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as output:
             for path in sorted(folder.rglob("*")):
-                if not path.is_file() or "__pycache__" in path.parts:
+                if not path.is_file():
                     continue
-                if path.name in {".env", "auth.json", "settings.json", "notes.txt"} or path.suffix == ".sqlite3":
-                    raise ValueError(path.name)
+                relative = path.relative_to(folder)
+                name_lower = path.name.lower()
+                if (name_lower.startswith(".env") or ".sqlite3" in name_lower
+                        or name_lower in {"auth.json", "settings.json", "settings.session", "notes.txt", "config.toml"}
+                        or path.suffix.lower() in {".db", ".log", ".pyc", ".key"}
+                        or "__pycache__" in relative.parts):
+                    raise ValueError(f"Private or generated file in Windows payload: {relative}")
                 output.write(path, path.relative_to(folder.parent))
         with zipfile.ZipFile(archive) as z:
             bad = z.testzip()

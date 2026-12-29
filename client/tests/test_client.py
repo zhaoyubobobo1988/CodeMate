@@ -9,12 +9,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QElapsedTimer, QPoint, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QTextCursor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QComboBox, QDialog
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QPushButton
 
+from codemate_client.answer import AnswerView
 from codemate_client.capture import RegionOverlay, image_rectangle
-from codemate_client.floating import DEMO_ANSWER
 from codemate_client.preferences import Preferences
 from codemate_client.settings_dialog import ModelDialog, SettingsDialog
 from codemate_client.shortcuts import DEFAULTS
@@ -192,7 +192,6 @@ def test_floating_session_survives_switch_and_preserves_code(qt_app, tmp_path, m
         window._queue_capture(shot())
         window._queue_capture(shot())
         assert window.dock.film.isVisible() and not window.tray.list.isWrapping()
-        assert not window.dock.demo.isEnabled()
         window.solve_button.click()
         assert len(calls[0][0]) == 2 and "检查边界" in calls[0][1]["instructions"]
         service.busy_changed.emit(True)
@@ -232,6 +231,7 @@ def test_fold_hides_every_panel_through_stream_and_preserves_session(qt_app, tmp
         wait_until(lambda: window.height() < 100)
         bar_size = window.size()
         assert window.dock.options.isVisible() and not window.dock.summary.isVisible()
+        assert all(button.text() != "演示" for button in window.dock.bar.findChildren(QPushButton))
         window.dock.options.click()
         wait_until(lambda: window.options_panel.isVisible() and window.height() > bar_size.height())
         assert not window.dock.summary.isVisible()
@@ -270,35 +270,82 @@ def test_fold_hides_every_panel_through_stream_and_preserves_session(qt_app, tmp
         window.close()
 
 
-def test_local_demo_can_be_cancelled_and_never_submits(qt_app, tmp_path, monkeypatch):
-    service = SolveClient("http://127.0.0.1:1")
-    monkeypatch.setattr(service, "submit", lambda *_: pytest.fail("演示不能提交解题"))
-    window = MainWindow(service, tmp_path / "settings.json")
+def test_drag_dock_and_keep_answer_size_during_stream_and_reopen(qt_app, tmp_path):
+    def drag(grip, dx, dy):
+        origin = grip.rect().center()
+        target = grip.mapToGlobal(origin) + QPoint(dx, dy)
+        QTest.mousePress(grip, Qt.MouseButton.LeftButton, pos=origin)
+        QTest.mouseMove(grip, grip.mapFromGlobal(target))
+        QTest.mouseRelease(grip, Qt.MouseButton.LeftButton, pos=grip.mapFromGlobal(target))
+        qt_app.processEvents()
+
+    path = tmp_path / "settings.json"
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
     window.set_floating(True)
     window.show()
     try:
-        window.dock.demo.click()
-        assert window.tray.count == 2 and window._demo_timer.isActive()
-        assert window.dock.summary.isVisible()
+        wait_until(lambda: window.height() < 100)
+        assert not window.dock.bottom_grip.isVisible()
+        window._queue_capture(shot())
+        window._set_solving(True)
+        window._apply_event("delta", {"text": "题意与思路\n\n```cpp\n" + "int x;\n" * 60})
+        wait_until(lambda: window.stack.height() == 440 and window.height() > 600)
+        before = window.geometry()
+        drag(window.dock.bottom_left, 54, -120)
+        assert window.geometry().right() == before.right()
+        assert window.width() == before.width() - 54 and window.stack.height() == 320
+        assert window.height() == before.height() - 120
+        window._apply_event("delta", {"text": "return 0;\n```"})
+        window._apply_event("done", {"id": "first"})
+        window._set_solving(False)
         window.dock.summary.click()
-        assert not window.dock.body.isVisible()
-        window.dock.demo.click()
-        assert not window._demo_timer.isActive() and not window.tray.count
-        window.dock.demo.click()
-        window.solve_button.click()
-        window.continue_button.click()
-        for _ in range(len(DEMO_ANSWER)):
-            if not window._demo_timer.isActive():
-                break
-            window._demo_step()
-        assert window.answer.source == DEMO_ANSWER
-        assert "return best;" in window.answer.code and window.copy_code.isVisible()
-        assert not window._last_id and not window.continue_button.isEnabled()
-        window.reset_button.click()
-        assert not window.answer_panel.isVisible() and not window.dock.film.isVisible()
-        assert not window.answer.source and window.full_button.isEnabled()
+        wait_until(lambda: window.height() < 100)
+        window.dock.summary.click()
+        wait_until(lambda: window.height() > 400)
+        assert window.stack.height() == 320
+        assert window.answer.verticalScrollBar().value() == 0
+        assert window.followup_input.y() > window.stack.geometry().bottom()
+        saved = Preferences.load(path)
+        assert (saved.dock_width, saved.answer_height) == (window.width(), 320)
     finally:
         window.close()
+
+    reopened = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    reopened.set_floating(True)
+    reopened.show()
+    try:
+        reopened._set_solving(True)
+        wait_until(lambda: reopened.stack.height() == 320)
+        assert reopened.width() == saved.dock_width
+        QTest.mouseDClick(reopened.dock.bottom_grip, Qt.MouseButton.LeftButton)
+        wait_until(lambda: reopened.stack.height() < 320)
+        assert Preferences.load(path).answer_height == 0
+    finally:
+        reopened.close()
+
+
+def test_code_line_gutter_wraps_marks_and_keeps_source_clean(qt_app):
+    view = AnswerView()
+    view.resize(350, 520)
+    view.show()
+    try:
+        code = "def f():\n\n\treturn '" + "a" * 80 + "'"
+        source = f"先理解题意\n\n```python\n{code}\n```\n\n```text\noutput\n```"
+        view.set_source(source)
+        qt_app.processEvents()
+        (start, end), (out, last) = view._code_blocks
+        assert end.blockNumber() - start.blockNumber() == 2 and out == last
+        assert end.layout().lineCount() > 1 and view.code == code
+        assert view.document().firstBlock().blockFormat().leftMargin() == 0
+        assert start.blockFormat().leftMargin() > view._gutter
+        pos = QPoint(14, view.cursorRect(QTextCursor(end)).center().y())
+        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+        assert view._marked_block == end.blockNumber()
+        assert view.source == source and view.code == code and "1 def" not in view.toPlainText()
+        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+        assert view._marked_block is None
+    finally:
+        view.close()
 
 
 def test_click_two_corners_as_well_as_drag(qt_app):

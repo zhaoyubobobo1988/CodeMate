@@ -53,6 +53,8 @@ class Preferences:
     exclude_from_capture: bool = False
     width: int = 100
     height: int = 100
+    dock_width: int = 0
+    answer_height: int = 0
     region: str = "cn"
     provider: str = "api"
     codex_model: str = ""
@@ -131,6 +133,7 @@ class Preferences:
                            (prefs.global_keys, prefs.global_move_keys, prefs.global_extra_keys))
                 or prefs.region not in ("cn", "global")
                 or not 70 <= prefs.width <= 160 or not 50 <= prefs.height <= 140
+                or any(type(px) is not int or px < 0 for px in (prefs.dock_width, prefs.answer_height))
                 or not isinstance(prefs.shortcuts, dict) or invalid_keys(prefs.shortcuts)
                 or any(k and k not in prefs.models for k in (prefs.solver_id, prefs.extractor_id))):
             raise ValueError("设置值或快捷键无效")

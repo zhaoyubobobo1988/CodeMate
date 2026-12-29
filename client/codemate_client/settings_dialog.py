@@ -435,10 +435,18 @@ class SettingsDialog(QDialog):
             percent.setMinimumWidth(48)
             slider.valueChanged.connect(lambda v, target=percent: target.setText(f"{v * 10}%"))
             form.addRow(label, row(slider, percent))
+        self.width_slider.valueChanged.connect(lambda: setattr(d, "dock_width", 0))
+        self.height_slider.valueChanged.connect(lambda: setattr(d, "answer_height", 0))
         reset = QPushButton(s("恢复 100%", "Reset to 100%"))
-        reset.clicked.connect(lambda: (self.width_slider.setValue(10), self.height_slider.setValue(10)))
+
+        def reset_size():
+            d.dock_width = d.answer_height = 0
+            self.width_slider.setValue(10)
+            self.height_slider.setValue(10)
+
+        reset.clicked.connect(reset_size)
         form.addRow("", reset)
-        form.addRow("", hint(s("尺寸会根据屏幕可用空间和窗口最小尺寸调整。缩放快捷键单独控制答案文字。",
+        form.addRow("", hint(s("悬浮窗可拖动左右边框和底边调整大小。双击边框或调整对应滑杆可恢复按比例显示。缩放快捷键单独控制答案文字。",
                                "Size respects the display and minimum workspace. Zoom changes answer text.")))
         self.protect = QCheckBox(s("键盘防护（仅 CodeMate 主窗口）", "Protect Ctrl keys in CodeMate only"))
         self.left = QCheckBox(s("左 Ctrl", "Left Ctrl"))

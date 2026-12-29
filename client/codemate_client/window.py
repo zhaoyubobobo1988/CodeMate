@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, QTimer, Qt
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 from .answer import AnswerView
 from .capture import MAX_SCREENSHOTS, ScreenCapture, set_capture_exclusion, supports_capture_exclusion
 from .controls import ActionButton, Brand, app_icon, divider, icon
-from .floating import DEMO_ANSWER, FloatingPane, ThemePicker, demo_images
+from .floating import FloatingPane, ThemePicker
 from .preferences import LANGUAGES, Preferences, protect, save_bytes, settings_file, unprotect
 from .settings_dialog import SettingsDialog, screenshot_mode_picker
 from .shortcuts import GlobalKeys, keystroke, protected_ctrl
@@ -30,9 +30,6 @@ class MainWindow(QMainWindow):
         self._font_size = 15
         self._floating = False
         self._folded = False
-        self._demo = False
-        self._demo_timer = QTimer(self)
-        self._demo_timer.timeout.connect(self._demo_step)
         self._reflow = QTimer(self)
         self._reflow.setSingleShot(True)
         self._reflow.timeout.connect(self._fit_dock)
@@ -335,6 +332,7 @@ class MainWindow(QMainWindow):
         self.tray.set_compact(enabled)
         if enabled:
             self.home.hide()
+            self.stack.setFixedHeight(94)
             self.dock.strip.addWidget(self.count_label, alignment=Qt.AlignmentFlag.AlignVCenter)
             self.dock.strip.addWidget(self.tray, 1)
             for button in (self.full_button, self.area_button, self.solve_button, self.continue_button):
@@ -381,19 +379,56 @@ class MainWindow(QMainWindow):
         if self._floating and not self._reflow.isActive():
             self._reflow.start(0)
 
+    def _set_dock_width(self, width, bounds):
+        width = min(bounds.width(), max(716, width))
+        self.setFixedWidth(width)
+        self.dock.brand.name.setVisible(width >= 780)
+
+    def resize_dock(self, edges, frame, height, delta):
+        bounds = self.screen().availableGeometry()
+        if edges & Qt.Edge.BottomEdge and delta.y():
+            room = height + bounds.bottom() - frame.bottom()
+            self.prefs.answer_height = max(94, min(height + delta.y(), room))
+        if edges & (Qt.Edge.LeftEdge | Qt.Edge.RightEdge) and delta.x():
+            left = bool(edges & Qt.Edge.LeftEdge)
+            room = frame.right() - bounds.left() + 1 if left else bounds.right() - frame.left() + 1
+            width = frame.width() + (-delta.x() if left else delta.x())
+            self._set_dock_width(min(width, room), bounds)
+            self.prefs.dock_width = self.width()
+            if left:
+                self.move(frame.right() + 1 - self.width(), frame.top())
+        self._fit_dock()
+
+    def reset_dock_size(self, edges):
+        if edges & Qt.Edge.BottomEdge:
+            self.prefs.answer_height = 0
+        if edges & (Qt.Edge.LeftEdge | Qt.Edge.RightEdge):
+            self.prefs.dock_width = 0
+            bounds = self.screen().availableGeometry()
+            right = self.geometry().right()
+            self._set_dock_width(round(800 * self.prefs.width / 100), bounds)
+            x = right + 1 - self.width() if edges & Qt.Edge.LeftEdge else self.x()
+            self.move(max(bounds.left(), min(x, bounds.right() + 1 - self.width())), self.y())
+        self._fit_dock()
+        self._save_home_preferences()
+
     def _fit_dock(self):
         if not self._floating:
             return
         bounds = self.screen().availableGeometry()
-        if not self._folded and not self.answer_panel.isHidden():
-            desired = 230 if self.stack.currentIndex() else int(self.answer.document().size().height()) + 8
-            limit = min(round(440 * self.prefs.height / 100), bounds.height() - 260)
-            if not self.options_panel.isHidden():
-                limit = min(limit, bounds.height() - 425)
-            self.stack.setFixedHeight(max(94, min(desired, limit)))
         self.dock.content.activate()
         self.dock.column.activate()
-        self.setFixedHeight(self.dock.sizeHint().height())
+        height = self.dock.sizeHint().height()
+        if not self._folded and not self.answer_panel.isHidden():
+            desired = self.prefs.answer_height
+            if not desired:
+                content = 230 if self.stack.currentIndex() else int(self.answer.document().size().height()) + 8
+                desired = min(content, round(440 * self.prefs.height / 100))
+            # Leave room for whichever toolbar, screenshots, settings and footer are visible.
+            overhead = height - self.stack.minimumHeight()
+            self.stack.setFixedHeight(max(94, min(desired, bounds.height() - overhead)))
+            height = overhead + self.stack.minimumHeight()
+        self.setFixedHeight(height)
         if self.geometry().bottom() > bounds.bottom():
             self.move(self.x(), max(bounds.top(), bounds.bottom() + 1 - self.height()))
 
@@ -402,24 +437,17 @@ class MainWindow(QMainWindow):
             return
         self.dock.film.setVisible(bool(self.tray.count))
         self.options_panel.setVisible(self.dock.options.isChecked() or not self.save_notice.isHidden())
-        self.answer_panel.setVisible(bool(self._solving or self._last_id or self._demo or self.answer.source
+        self.answer_panel.setVisible(bool(self._solving or self._last_id or self.answer.source
                                           or self.stack.currentIndex() or not self.answer_notice.isHidden()))
         self.dock.settings.setEnabled(self.settings_button.isEnabled())
         self.dock.reset.setEnabled(self.reset_button.isEnabled())
         self.dock.notes.setText(self.knowledge_button.text())
-        self.dock.demo.setText("退出演示" if self._demo else "演示")
-        self.dock.demo.setIcon(QIcon() if self._demo else self.dock.play_icon)
-        session = not self._demo and bool(self._solving or self.tray.count or self._last_id or self.answer.source)
-        self.dock.demo.setEnabled(not session and not self._capturing)
-        self.dock.demo.setVisible(not session)
         has_content = not self.dock.film.isHidden() or not self.answer_panel.isHidden() or not self.capture_notice.isHidden()
         self.dock.summary.setVisible(has_content)
         if not has_content:
             self._folded = False
         if self.stack.currentIndex():
             status = "知识库"
-        elif self._demo:
-            status = "示例"
         elif self._solving:
             status = "生成中"
         elif not self.answer_notice.isHidden() or not self.capture_notice.isHidden():
@@ -433,41 +461,13 @@ class MainWindow(QMainWindow):
         self._schedule_fit()
 
     def _answer_rendered(self):
-        finished = not self._solving and not self._demo_timer.isActive()
-        self.copy_code.setVisible(bool(self.answer.code) and finished and not self.stack.currentIndex())
+        self.copy_code.setVisible(bool(self.answer.code) and not self._solving and not self.stack.currentIndex())
         self._schedule_fit()
 
     def _copy_code(self):
         QApplication.clipboard().setText(self.answer.code)
         self.copy_code.setText("已复制")
         QTimer.singleShot(1400, self, lambda: self.copy_code.setText("复制代码"))
-
-    def toggle_demo(self):
-        if self._demo:
-            self._reset()
-            return
-        self._demo = True
-        self._folded = False
-        self.stack.setCurrentIndex(0)
-        self.dock.options.setChecked(False)
-        self.answer_notice.hide()
-        self.answer.setPlaceholderText("正在处理两张示例题图…")
-        self.answer_status.setText("本地演示 · 不调用模型")
-        for image in demo_images():
-            self.tray.add(image)
-        self._demo_timer.start(600)
-
-    def _demo_step(self):
-        start = len(self.answer.source)
-        if not start:
-            self._demo_timer.start(75)
-        self.answer.append_chunk(DEMO_ANSWER[start:start + 10])
-        if len(self.answer.source) == len(DEMO_ANSWER):
-            self._demo_timer.stop()
-            self.answer.render()
-            self.answer_status.setText("本地演示 · JavaScript")
-            self.answer.verticalScrollBar().setValue(0)
-            self._update_controls()
 
     def _toggle_notes(self):
         self._folded = False
@@ -561,7 +561,8 @@ class MainWindow(QMainWindow):
             self.model_label.setText(f"{model}  ·  {route}")
         self._refresh_screens()
         self._apply_theme()
-        if previous is None or (p.width, p.height, p.display) != (previous.width, previous.height, previous.display):
+        if previous is None or (p.width, p.height, p.display, p.dock_width) != (
+                previous.width, previous.height, previous.display, previous.dock_width):
             self._fit_screen()
 
     def _fit_screen(self):
@@ -569,9 +570,8 @@ class MainWindow(QMainWindow):
             return
         target = self._capture_screen.availableGeometry()
         if self._floating:
-            width = min(target.width(), max(716, round(800 * self.prefs.width / 100)))
-            self.setFixedWidth(width)
-            self.dock.brand.name.setVisible(width >= 780)
+            self._set_dock_width(self.prefs.dock_width or round(800 * self.prefs.width / 100), target)
+            width = self.width()
             self.move(target.right() - width - min(32, target.width() - width) + 1, target.top() + 42)
             self._schedule_fit()
             return
@@ -641,6 +641,8 @@ class MainWindow(QMainWindow):
     def _zoom(self, step):
         self._font_size = max(10, min(36, self._font_size + step)) if step else 15
         self.answer.setStyleSheet(f"font-size: {self._font_size}px;")
+        if self.answer.source:
+            self.answer.render()
         self._schedule_fit()
 
     def _refresh_screens(self):
@@ -770,17 +772,17 @@ class MainWindow(QMainWindow):
         count = self.tray.count
         self.count_label.setText(f"{count} / {MAX_SCREENSHOTS}")
         unlocked = not self._solving and not self._capturing
-        can_capture = (unlocked and not self._demo and (count < MAX_SCREENSHOTS or self._reviewing)
+        can_capture = (unlocked and (count < MAX_SCREENSHOTS or self._reviewing)
                        and self._capture_screen is not None)
         self.full_button.setEnabled(can_capture)
         self.area_button.setEnabled(can_capture)
         self.screenshot_mode.setEnabled(unlocked)
         self.language_picker.setEnabled(unlocked)
         self.instructions.setEnabled(unlocked)
-        self.settings_button.setEnabled(unlocked and not self._demo)
-        self.reset_button.setEnabled(unlocked and bool(self._demo or count or self._last_id or self.answer.source))
+        self.settings_button.setEnabled(unlocked)
+        self.reset_button.setEnabled(unlocked and bool(count or self._last_id or self.answer.source))
         self.tray.set_locked(not unlocked)
-        self.solve_button.setEnabled(unlocked and count > 0 and not self._demo)
+        self.solve_button.setEnabled(unlocked and count > 0)
         self.continue_button.setEnabled(unlocked and bool(self._last_id))
         self.followup_input.setEnabled(unlocked)
         self._reference_label()
@@ -914,8 +916,6 @@ class MainWindow(QMainWindow):
         self.answer.clear()
 
     def _reset(self):
-        self._demo_timer.stop()
-        self._demo = False
         self._folded = False
         self.dock.options.setChecked(False)
         self._clear_context()
@@ -930,8 +930,6 @@ class MainWindow(QMainWindow):
         self.tray.clear()
 
     def _submit(self, followup):
-        if self._demo:
-            return
         s = self.prefs.say
         images = () if followup and self._reviewing else self.tray.screenshots
         feedback = self.followup_input.text().strip() if followup else ""
@@ -1079,7 +1077,6 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._service.codex.close()
-        self._demo_timer.stop()
         self._key_retry.stop()
         if self._save_timer.isActive():
             self._save_home_preferences()

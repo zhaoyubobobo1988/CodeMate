@@ -1,6 +1,7 @@
 """Compact controls for the desktop client. All actions use the workspace's session."""
 from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from .controls import Brand, divider, icon
 from .preferences import THEMES
@@ -41,6 +42,51 @@ class ThemePicker(QFrame):
             button.setIcon(icon(self.paths[name], color))
 
 
+class ResizeGrip(QWidget):
+    """Drag inside the frame padding, leaving the editor and its scrollbar alone."""
+
+    def __init__(self, parent, edges, cursor):
+        super().__init__(parent)
+        self.edges = edges
+        self.drag = None
+        self.setCursor(cursor)
+        self.setToolTip("拖动调整大小，双击恢复默认尺寸")
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            window = self.window()
+            self.drag = (event.globalPosition().toPoint(), window.geometry(), window.stack.height())
+
+    def mouseMoveEvent(self, event):
+        if self.drag:
+            start, frame, height = self.drag
+            self.window().resize_dock(self.edges, frame, height, event.globalPosition().toPoint() - start)
+
+    def mouseReleaseEvent(self, event):
+        if self.drag and event.button() == Qt.MouseButton.LeftButton:
+            self.mouseMoveEvent(event)
+            self.drag = None
+            self.window()._save_home_preferences()
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.drag = None
+            self.window().reset_dock_size(self.edges)
+
+    def paintEvent(self, event):
+        if self.edges == Qt.Edge.BottomEdge or self.underMouse():
+            ink = self.palette().windowText().color()
+            ink.setAlpha(130 if self.underMouse() else 65)
+            with QPainter(self) as painter:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(ink)
+                if self.edges == Qt.Edge.BottomEdge:
+                    painter.drawRoundedRect(self.width() // 2 - 18, 3, 36, 3, 1.5, 1.5)
+                elif not self.edges & Qt.Edge.BottomEdge:
+                    painter.drawRoundedRect(2, self.height() // 2 - 12, 3, 24, 1.5, 1.5)
+
+
 class FloatingPane(QWidget):
     def __init__(self, owner):
         super().__init__()
@@ -76,13 +122,6 @@ class FloatingPane(QWidget):
         self.column.addWidget(self.bar)
         self.column.addWidget(self.body)
 
-        self.demo = QPushButton("演示")
-        self.demo.setObjectName("demo")
-        self.demo.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.demo.setFixedWidth(62)
-        self.demo.setToolTip("用本地样例播放解题过程，不调用模型")
-        self.demo.clicked.connect(owner.toggle_demo)
-        line.addWidget(self.demo)
         self.summary = QPushButton()
         self.summary.setObjectName("dockSummary")
         self.summary.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -108,6 +147,21 @@ class FloatingPane(QWidget):
         close = self._button(line, "关闭", "M6 6l12 12M6 18L18 6")
         close.setProperty("close", True)
         close.clicked.connect(owner.close)
+        left, right, bottom = Qt.Edge.LeftEdge, Qt.Edge.RightEdge, Qt.Edge.BottomEdge
+        self.left_grip = ResizeGrip(self, left, Qt.CursorShape.SizeHorCursor)
+        self.right_grip = ResizeGrip(self, right, Qt.CursorShape.SizeHorCursor)
+        self.bottom_grip = ResizeGrip(self, bottom, Qt.CursorShape.SizeVerCursor)
+        self.bottom_left = ResizeGrip(self, bottom | left, Qt.CursorShape.SizeBDiagCursor)
+        self.bottom_right = ResizeGrip(self, bottom | right, Qt.CursorShape.SizeFDiagCursor)
+
+    def resizeEvent(self, event):
+        w, h = self.width(), self.height()
+        self.left_grip.setGeometry(0, 0, 8, h)
+        self.right_grip.setGeometry(w - 8, 0, 8, h)
+        self.bottom_grip.setGeometry(20, h - 10, w - 40, 10)
+        self.bottom_left.setGeometry(0, h - 18, 20, 18)
+        self.bottom_right.setGeometry(w - 20, h - 18, 20, 18)
+        super().resizeEvent(event)
 
     def _button(self, layout, label, path):
         button = QPushButton()
@@ -129,52 +183,12 @@ class FloatingPane(QWidget):
         if private:
             self.options.setIcon(icon("M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 12l3 3 5-6", ink))
         self.options.setToolTip("隐形模式已开启 · 点击打开快捷设置" if private else "快捷设置与隐形模式")
-        self.demo.setIconSize(QSize(13, 13))
-        self.play_icon = icon("M7 4v16l13-8z", ink)
         self.up_icon = icon("m6 15 6-6 6 6", ink)
         self.down_icon = icon("m6 9 6 6 6-6", ink)
 
     def set_expanded(self, expanded):
         self.body.setVisible(expanded)
+        for grip in (self.bottom_grip, self.bottom_left, self.bottom_right):
+            grip.setVisible(expanded and not self.window().answer_panel.isHidden())
         self.summary.setIcon(self.up_icon if expanded else self.down_icon)
         self.summary.setToolTip("收起面板，保留本题" if expanded else "查看面板")
-
-
-# This fixed example never passes through the model client or solution archive.
-DEMO_ANSWER = """## 解题思路
-
-遍历数组，若前一段的和为负，就**从当前元素重新开始**，否则接着累加。保留沿途的最大值。
-
-示例中 `4, -1, 2, 1` 相加得到 **6**。用首元素初始化，避免全负数组误返回 0。
-
-### 复杂度分析
-
-时间复杂度 `O(n)`，额外空间复杂度 `O(1)`。
-
-### 代码 · JavaScript
-
-```javascript
-function maxSubArray(nums) {
-  let ending = nums[0];
-  let best = ending;
-
-  for (let i = 1; i < nums.length; i++) {
-    ending = Math.max(nums[i], ending + nums[i]);
-    best = Math.max(best, ending);
-  }
-  return best;
-}
-```"""
-
-
-def demo_images():
-    for heading, text in (
-        ("最大连续子数组和", "给定一个非空整数数组 nums，找出和最大的连续子数组。<br>"
-                         "返回它的和。子数组必须至少包含一个元素。"),
-        ("输入与输出", "输入　[−2, 1, −3, 4, −1, 2, 1, −5, 4]<br>输出　6<br>"
-                     "请用 JavaScript 实现 maxSubArray(nums)。"),
-    ):
-        card = QLabel(f"<h2>{heading}</h2><p>{text}</p>")
-        card.setStyleSheet("background:white;color:#292929;padding:26px;font:20px 'Microsoft YaHei UI';")
-        card.resize(720, 240)
-        yield card.grab().toImage()
