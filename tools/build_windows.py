@@ -106,6 +106,11 @@ def stage(folder):
     # imports the packages and starts uvicorn as a module, never via these stubs.
     for stub in (packages / "bin").glob("*.exe"):
         stub.unlink()
+    # Some wheels ship bytecode for the build machine's Python version.
+    for cache in packages.rglob("__pycache__"):
+        for bytecode in cache.glob("*.pyc"):
+            bytecode.unlink()
+        cache.rmdir()
     compile_launcher(folder)
     shutil.copyfile(ROOT / "tools/试用说明.txt", folder / "使用说明.txt")
 
