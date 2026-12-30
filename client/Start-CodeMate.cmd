@@ -8,7 +8,7 @@ if not exist ".venv\Lib\site-packages\win32\win32crypt.pyd" (
         exit /b 1
     )
 )
-if not exist ".venv\Lib\site-packages\pygments\__init__.py" (
+for %%P in (pygments ziamath) do if not exist ".venv\Lib\site-packages\%%P\__init__.py" (
     uv sync --locked --link-mode copy
     if errorlevel 1 exit /b 1
 )

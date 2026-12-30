@@ -13,6 +13,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QTextEdit
 
 from .controls import icon
+from .formulas import insert_formulas, split_formulas
 
 
 def _fenced_code(markdown):
@@ -76,6 +77,7 @@ class AnswerView(QTextEdit):
         self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         self.document().setDocumentMargin(6)
         self.colors = CodeColors(self.document())
+        self._formula_images = {}
         self._code_blocks = []
         self._marked_block = None
         self._first_answer = True
@@ -83,13 +85,29 @@ class AnswerView(QTextEdit):
         self.code = ""
         self._refresh = QTimer(self)
         self._refresh.setSingleShot(True)
-        self._refresh.timeout.connect(self.render)
+        self._refresh.timeout.connect(lambda: self.render(streaming=True))
 
     def loadResource(self, resource_type, url):
-        # A model answer must never load a local or remote image on the user's behalf.
+        # Only images typeset in memory for this answer may be loaded.
         if resource_type == QTextDocument.ResourceType.ImageResource:
-            return QImage()
+            return self._formula_images.get(url, QImage())
         return super().loadResource(resource_type, url)
+
+    def createMimeDataFromSelection(self):
+        data = super().createMimeDataFromSelection()
+        if self._formula_images and "\ufffc" in data.text():
+            # A copied formula must remain readable outside this document.
+            fragment = QTextDocument()
+            QTextCursor(fragment).insertFragment(self.textCursor().selection())
+            cursor = fragment.find("\ufffc")
+            while not cursor.isNull():
+                fmt = cursor.charFormat()
+                if fmt.isImageFormat() and fmt.toImageFormat().name().startswith("codemate-math:"):
+                    cursor.insertText(fmt.property(QTextFormat.Property.ImageAltText), QTextCharFormat())
+                cursor = fragment.find("\ufffc", cursor)
+            data.setText(fragment.toPlainText())
+            data.setHtml(fragment.toHtml())
+        return data
 
     def clear(self):
         self.set_source("")
@@ -106,20 +124,26 @@ class AnswerView(QTextEdit):
         if not self._refresh.isActive():
             self._refresh.start(90)
 
-    def render(self):
+    def render(self, *, streaming=False):
         self._refresh.stop()
         self._code_blocks.clear()
+        self._formula_images.clear()
         bar = self.verticalScrollBar()
         offset = bar.value()
         follow = offset >= bar.maximum() - 2
         self.code = ""
-        if not re.search(r"(?m)^ *(?:#{1,6} |~~~|[-*] |\d+\. )|\*\*|`", self.source):
-            self.setPlainText(self.source)
+        markdown, formulas = split_formulas(self.source, streaming)
+        if not formulas and not re.search(r"(?m)^ *(?:#{1,6} |~~~|[-*] |\d+\. )|\*\*|`", self.source):
+            self.setPlainText(markdown)
         else:
             opts = QTextDocument.MarkdownFeature
-            self.document().setMarkdown(self.source, opts.MarkdownDialectGitHub | opts.MarkdownNoHTML)
+            self.document().setMarkdown(markdown, opts.MarkdownDialectGitHub | opts.MarkdownNoHTML)
             self.code, lengths = _fenced_code(self.source)
             self._style_blocks(lengths)
+            if formulas:
+                pixels = self.font().pixelSize()
+                insert_formulas(self.document(), formulas, self._formula_images,
+                                pixels if pixels > 0 else self.fontMetrics().height(), self.colors.dark)
         # Keep the introduction in view while the first solution streams in.
         if self._first_answer and self._code_blocks:
             follow = False

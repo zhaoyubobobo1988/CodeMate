@@ -8,8 +8,8 @@ from uuid import uuid4
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QElapsedTimer, QPoint, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QTextCursor
+from PySide6.QtCore import QElapsedTimer, QPoint, QRect, QSize, Qt, QUrl
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QTextCursor, QTextDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QPushButton
 
@@ -368,6 +368,51 @@ def test_code_line_gutter_wraps_marks_and_keeps_source_clean(qt_app):
         assert view._marked_block is None
     finally:
         view.close()
+
+
+def test_hj113_streams_equations_and_keeps_source_for_followups(qt_app):
+    view = AnswerView()
+    start = r"恰好出现 \(i\) 次正面的概率为" + "\n" + r"\[P_i=\frac{\binom{k}{i}}"
+    end = r"{2^k}\]" + "\n至少出现 i 次的概率为\n" + r"$$T_i=1-\sum_{j=0}^{i-1}P_j$$"
+    view.append_chunk(start)
+    wait_until(lambda: "…" in view.toPlainText())
+    assert r"\frac" not in view.toPlainText()
+    view.append_chunk(end)
+    view.render()
+    assert view.source == start + end
+    assert view.toPlainText().count("\ufffc") == 3
+    assert r"\sum" not in view.toPlainText()
+    doc = view.document()
+    equation = doc.find("\ufffc", doc.find("\ufffc"))
+    assert equation.block().text() == "\ufffc"
+    assert equation.blockFormat().alignment() & Qt.AlignmentFlag.AlignHCenter
+    url = QUrl(equation.charFormat().toImageFormat().name())
+    image = doc.resource(QTextDocument.ResourceType.ImageResource, url)
+    assert not image.isNull() and image.height() > 2 * view.fontMetrics().height()
+    view.selectAll()
+    copied = view.createMimeDataFromSelection().text()
+    assert r"P_i=\frac{\binom{k}{i}}{2^k}" in copied and r"\sum" in copied and "\ufffc" not in copied
+    view.clear()
+    assert doc.resource(QTextDocument.ResourceType.ImageResource, url).isNull()
+    view.set_source(start + end)
+    assert view.toPlainText().count("\ufffc") == 3
+    view.close()
+
+
+def test_math_respects_code_prices_and_image_loading_policy(qt_app):
+    view = AnswerView()
+    code = r'print(r"\[x_i\]", "$a$", "$$b$$")'
+    source = r"价格 $10 和 $20。行内 $x_i$，代码 `\(y\)`。" + f"\n\n```python\n{code}\n"
+    view.set_source(source)
+    assert view.toPlainText().count("\ufffc") == 1
+    assert r"\(y\)" in view.toPlainText() and code in view.toPlainText()
+    view.append_chunk("```\n\n" + r"\[\frac{1}\]")
+    view.render()
+    assert view.code == code and len(view._code_blocks) == 1
+    assert r"\frac{1}" in view.toPlainText()
+    for address in ("file:///local.png", "https://example.test/remote.png"):
+        assert view.loadResource(QTextDocument.ResourceType.ImageResource, QUrl(address)).isNull()
+    view.close()
 
 
 def test_click_two_corners_as_well_as_drag(qt_app):
