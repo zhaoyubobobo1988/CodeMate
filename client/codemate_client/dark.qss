@@ -53,6 +53,11 @@ QCheckBox:disabled { color: #a5a5a5; }
 QSlider::groove:horizontal { background: #494949; }
 QSlider::sub-page:horizontal, QSlider::handle:horizontal { background: #b4b4b4; }
 QScrollBar::handle:vertical { background: #5b5b5b; }
+QListView#quickChoices {
+    background: rgba(16,16,16,166); border-color: rgba(255,255,255,84);
+    color: #f2f2f2; selection-color: white;
+}
+QListView#quickChoices::item:selected { background: rgba(255,255,255,33); }
 QWidget#floatingPane QLabel#hint, QWidget#floatingPane QLabel#answerStatus { color: #d1d1d1; }
 QWidget#floatingPane QLineEdit, QWidget#floatingPane QPlainTextEdit, QWidget#floatingPane QComboBox,
 QFrame#film QPushButton, QWidget#floatingPane QPushButton#copyCode {

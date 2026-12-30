@@ -6,7 +6,8 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStyle, QStyleOptionButton, QStylePainter, QWidget,
+    QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate,
+    QStyleOptionButton, QStylePainter, QWidget,
 )
 
 
@@ -28,6 +29,28 @@ def icon(path, color):
 
 def app_icon():
     return QIcon(str(Path(__file__).with_name("codemate.svg")))
+
+
+class _ChoiceDelegate(QStyledItemDelegate):
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        # Keep the check on the saved choice while navigating other rows.
+        if index.row() == self.parent().currentIndex():
+            rect = option.rect
+            icon("m5 12 4 4 10-10", option.palette.text().color().name()).paint(
+                painter, QRect(rect.right() - 24, rect.center().y() - 7, 16, 16))
+
+
+def style_quick_choice(box):
+    view = box.view()
+    view.setObjectName("quickChoices")
+    view.setCursor(Qt.CursorShape.PointingHandCursor)
+    view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    box.setItemDelegate(_ChoiceDelegate(box))
+    box.setMaxVisibleItems(8)
+    popup = view.window()
+    popup.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+    popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
 
 class Brand(QWidget):

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 
 from .answer import AnswerView
 from .capture import MAX_SCREENSHOTS, ScreenCapture, set_capture_exclusion, supports_capture_exclusion
-from .controls import ActionButton, app_icon, divider, icon
+from .controls import ActionButton, app_icon, divider, icon, style_quick_choice
 from .floating import FloatingPane, ThemePicker
 from .preferences import LANGUAGES, Preferences, protect, save_bytes, settings_file, unprotect
 from .settings_dialog import SettingsDialog, screenshot_mode_picker
@@ -144,6 +144,8 @@ class MainWindow(QMainWindow):
         self.language_picker.addItems(LANGUAGES)
         self.language_picker.setCurrentText(self.prefs.language)
         self.language_picker.setAccessibleName("编程语言")
+        style_quick_choice(self.screenshot_mode)
+        style_quick_choice(self.language_picker)
         for col, (label, widget) in enumerate((("快捷键截图模式", self.screenshot_mode),
                                                ("编程语言", self.language_picker), ("外观", self.theme_picker),
                                                ("共享与录屏", self.privacy_toggle))):
@@ -565,9 +567,11 @@ class MainWindow(QMainWindow):
         self.reset_button.setEnabled(unlocked and bool(count or self._last_id or self.answer.source))
         self.tray.set_locked(not unlocked)
         self.solve_button.setEnabled(unlocked and count > 0)
-        self.continue_button.setEnabled(unlocked and bool(self._last_id))
+        has_answer = bool(self._last_id)
+        self.continue_button.setVisible(has_answer)
+        self.continue_button.setEnabled(unlocked and has_answer)
         self.followup_input.setEnabled(unlocked)
-        self.followup_input.setVisible(bool(self._last_id))
+        self.followup_input.setVisible(has_answer)
         keys = self.prefs.shortcuts
         ask = keys["continueScreenshots"]
         new = keys["processScreenshots"]

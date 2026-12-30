@@ -576,9 +576,22 @@ def test_theme_picker_keeps_text_opaque_and_syncs_with_settings(qt_app, tmp_path
                 for tint in (bar, panel):
                     assert tint.getRgb()[:3] == (255, 255, 255) and 135 <= tint.alpha() <= 210
             white = name in ("dark", "transparent-white")
+            for box in (window.language_picker, window.screenshot_mode):
+                box.showPopup()
+                popup = box.view().window().grab().toImage()
+                box.hidePopup()
+                background = popup.pixelColor(popup.width() * 2 // 3, popup.height() // 2)
+                assert (background.lightness() < 100) == white
+                if name.startswith("transparent"):
+                    assert 70 <= background.alpha() <= 110
+                else:
+                    assert 135 <= background.alpha() <= 185
+                ink = box.view().palette().text().color()
+                assert ink.alpha() == 255 and (ink.lightness() > 180) == white
             for color in (window.full_button.palette().buttonText().color(),
                           window.area_button.palette().buttonText().color(),
                           window.solve_button.palette().buttonText().color(),
+                          window.language_picker.palette().text().color(),
                           window.screenshot_mode.palette().text().color(),
                           window.answer.palette().text().color()):
                 assert color.alpha() == 255 and (color.lightness() > 180) == white
@@ -637,8 +650,7 @@ def test_settings_capture_rebind_conflict_restore_and_cancel(qt_app, tmp_path, m
     assert captures == [False]
     assert "Ctrl+H" in window.full_button.text() and window.area_button.text() == "局部截图"
     assert window.solve_button.isVisible() and window.solve_button.text() == "独立解题\nCtrl+Enter"
-    assert window.continue_button.isVisible() and window.continue_button.text() == "继续解题\nCtrl+D"
-    assert not window.continue_button.isEnabled()
+    assert not window.continue_button.isVisible() and not window.continue_button.isEnabled()
     window.dock.options.click()
     window.language_picker.setCurrentText("Python3")
     window.instructions.setPlainText("  请给出用例  ")
@@ -696,6 +708,34 @@ def test_settings_capture_rebind_conflict_restore_and_cancel(qt_app, tmp_path, m
     QTest.keyClick(reopened.area_button, Qt.Key.Key_F7, ctrl)
     assert captures == [True, False]
     reopened.close()
+
+
+def test_quick_choices_scroll_and_commit_only_on_selection(qt_app, tmp_path):
+    path = tmp_path / "settings.json"
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    window.show()
+    window.dock.options.click()
+    try:
+        box = window.language_picker
+        original = box.currentText()
+        box.showPopup()
+        view = box.view()
+        assert view.verticalScrollBar().isVisible()
+        assert view.viewport().height() <= 8 * view.sizeHintForRow(0)
+        QTest.keyClick(view, Qt.Key.Key_End)
+        assert view.currentIndex().row() == box.count() - 1
+        QTest.keyClick(view, Qt.Key.Key_Escape)
+        assert not view.isVisible() and box.currentText() == original
+        box.showPopup()
+        QTest.keyClick(view, Qt.Key.Key_End)
+        QTest.keyClick(view, Qt.Key.Key_Return)
+        assert Preferences.load(path).language == box.itemText(box.count() - 1)
+        mode = window.screenshot_mode
+        mode.showPopup()
+        assert not mode.view().verticalScrollBar().isVisible()
+        mode.hidePopup()
+    finally:
+        window.close()
 
 
 def test_quick_options_apply_immediately_and_remember_chinese_defaults(qt_app, tmp_path, monkeypatch):
@@ -756,7 +796,7 @@ def test_hotkeys_limit_review_new_batch_followup_and_reset(qt_app, tmp_path, mon
     assert window.tray.count == 8 and window.tray.screenshots[0] is first
     key(Qt.Key.Key_H)
     key(Qt.Key.Key_D)
-    assert not calls
+    assert not calls and not window.continue_button.isVisible()
     key(Qt.Key.Key_Return)
     images, form = calls[0]
     assert len(images) == 9 and form["input_mode"] == "text" and "previous_id" not in form
@@ -769,10 +809,12 @@ def test_hotkeys_limit_review_new_batch_followup_and_reset(qt_app, tmp_path, mon
     assert len(calls) == 1 and window.tray.count == 9
     service.received.emit("question", {"problem_statement": "test problem"})
     service.received.emit("delta", {"text": "answer"})
+    assert not window.continue_button.isVisible()
     service.received.emit("done", {"id": "first"})
     service.busy_changed.emit(False)
     assert "test problem" in window.answer.toPlainText()
-    assert window.continue_button.isEnabled() and window.followup_input.isVisible()
+    assert window.continue_button.isVisible() and window.continue_button.isEnabled()
+    assert window.followup_input.isVisible()
     key(Qt.Key.Key_D)
     assert calls[-1][0] == () and calls[-1][1]["previous_id"] == "first"
     assert "followup" not in calls[-1][1]
@@ -802,7 +844,7 @@ def test_hotkeys_limit_review_new_batch_followup_and_reset(qt_app, tmp_path, mon
     assert window.tray.count == 0 and not window.answer.toPlainText()
     assert not window.followup_input.text()
     key(Qt.Key.Key_H)
-    assert not window.continue_button.isEnabled()
+    assert not window.continue_button.isVisible() and not window.continue_button.isEnabled()
     key(Qt.Key.Key_Return)
     assert "previous_id" not in calls[-1][1]
     window.close()
@@ -995,6 +1037,7 @@ def test_default_submit_after_capture_starts_an_independent_question(qt_app, tmp
     images, fields = calls[-1]
     assert len(images) == 2 and "previous_id" not in fields and "followup" not in fields
     assert not window.answer.toPlainText() and not window.followup_input.text()
+    assert not window.continue_button.isVisible()
     service.received.emit("delta", {"text": "new answer"})
     service.received.emit("done", {"id": "new"})
     service.busy_changed.emit(False)
@@ -1070,6 +1113,7 @@ def test_resume_completed_only_no_resubmit_after_reset(qt_app, tmp_path, monkeyp
     calls = []
     monkeypatch.setattr(win._service, "submit", lambda imgs, fields:calls.append((imgs,fields)))
     assert win._last_id == "last" and win._folded and not win.tray.count
+    assert win.continue_button.isVisible() and win.continue_button.isEnabled()
     assert "第 2 轮" in win.context_label.text() and "3 张" in win.context_label.text()
     assert "未完成" not in win.answer.source and "print(42)" in win.answer.source
     win.dock.options.click()

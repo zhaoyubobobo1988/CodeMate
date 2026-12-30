@@ -5,9 +5,15 @@ QFrame#floatingBar {
 QFrame#film, QFrame#panel {
     background: rgba(255,255,255,42); border: 1px solid rgba(48,48,48,84);
 }
-QFrame#panel QComboBox, QFrame#panel QPlainTextEdit, QFrame#panel QLineEdit,
+QFrame#panel QPlainTextEdit, QFrame#panel QLineEdit,
 QPushButton#copyCode, QFrame#film QPushButton {
     background: rgba(255,255,255,38); border-color: rgba(50,50,50,70);
+}
+/* The popup can extend beyond the panel, so it needs its own translucent surface. */
+QFrame#panel QComboBox { background: rgba(255,255,255,138); color: #242424; }
+QFrame#panel QComboBox:hover, QFrame#panel QComboBox:on { background: rgba(255,255,255,178); }
+QListView#quickChoices {
+    background: rgba(255,255,255,86); border-color: rgba(50,50,50,70);
 }
 QFrame#floatingBar QPushButton[activeMode="true"]:enabled, QFrame#floatingBar QPushButton#solve:enabled,
 QFrame#floatingBar QPushButton#dockSummary {
@@ -25,12 +31,19 @@ QWidget[theme="transparent-white"] QFrame#floatingBar {
 QWidget[theme="transparent-white"] QFrame#film, QWidget[theme="transparent-white"] QFrame#panel {
     background: rgba(18,18,18,54); border-color: rgba(255,255,255,92);
 }
-QWidget[theme="transparent-white"] QFrame#panel QComboBox,
 QWidget[theme="transparent-white"] QFrame#panel QPlainTextEdit,
 QWidget[theme="transparent-white"] QFrame#panel QLineEdit,
 QWidget[theme="transparent-white"] QPushButton#copyCode,
 QWidget[theme="transparent-white"] QFrame#film QPushButton {
     background: rgba(0,0,0,18); border-color: rgba(255,255,255,88);
+}
+QWidget[theme="transparent-white"] QFrame#panel QComboBox {
+    background: rgba(8,8,8,150); color: #f6f6f6;
+}
+QWidget[theme="transparent-white"] QFrame#panel QComboBox:hover,
+QWidget[theme="transparent-white"] QFrame#panel QComboBox:on { background: rgba(8,8,8,188); }
+QWidget[theme="transparent-white"] QListView#quickChoices {
+    background: rgba(12,12,12,94); border-color: rgba(255,255,255,100);
 }
 QWidget[theme="transparent-white"] QFrame#floatingBar QPushButton[activeMode="true"]:enabled,
 QWidget[theme="transparent-white"] QFrame#floatingBar QPushButton#solve:enabled,

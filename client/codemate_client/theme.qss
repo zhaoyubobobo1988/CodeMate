@@ -133,4 +133,14 @@ QSlider::groove:horizontal { background: #d9d9d7; height: 4px; border-radius: 2p
 QSlider::sub-page:horizontal { background: #676767; border-radius: 2px; }
 QSlider::handle:horizontal { background: #434343; width: 14px; margin: -5px 0; border-radius: 7px; }
 QComboBox QAbstractItemView { background: white; selection-background-color: #424242; selection-color: white; }
+QWidget#floatingPane QComboBox { combobox-popup: 0; }
+QListView#quickChoices {
+    background: rgba(255,255,255,162); border: 1px solid rgba(50,50,50,60);
+    border-radius: 14px; margin: 5px 0; padding: 5px; outline: none;
+    color: #242424; selection-color: #161616;
+}
+QListView#quickChoices::item { height: 32px; margin-right: 3px; padding: 0 28px 0 8px; border-radius: 8px; }
+QListView#quickChoices::item:selected { background: rgba(24,24,24,20); }
+QListView#quickChoices QScrollBar:vertical { width: 4px; margin: 2px 0; }
+QListView#quickChoices QScrollBar::handle:vertical { border-radius: 2px; }
 QToolTip { color: white; background: #252525; border: none; padding: 5px; }
