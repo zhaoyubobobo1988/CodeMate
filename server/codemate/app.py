@@ -234,6 +234,7 @@ async def _solve(
         prompt = followup or (SUPPLEMENT_PROMPT if screenshots else REVIEW_PROMPT)
     messages = [{"role": "system", "content": SOLUTION_PROMPT}]
     try:
+        extraction_text = "转录这批截图中的题面和作答材料。"
         last_question = None
         for turn in compact_replies(history) if compact else history:
             images, statement = turn.images, turn.question
@@ -241,7 +242,7 @@ async def _solve(
                 # A switch from vision to text must not send images to a text-only solver.
                 statement = await provider.extract(extractor, [
                     {"role": "system", "content": EXTRACTION_PROMPT},
-                    image_message("提取这些截图中的完整题目。", images),
+                    image_message(extraction_text, images),
                 ])
                 images = []
             last_question = statement or last_question
@@ -249,9 +250,8 @@ async def _solve(
             messages.append({"role": "assistant", "content": turn.answer})
 
         if input_mode == "text" and screenshots:
-            extraction_text = "提取这些截图中的完整题目。"
             if last_question:
-                extraction_text += f"\n结合已有题干和补充截图整理全文。\n已有题干\n{last_question}"
+                extraction_text += f"\n用补图补全题面，作答材料仅转录本轮截图中可见的内容。\n已有题干\n{last_question}"
             question = await provider.extract(extractor, [
                 {"role": "system", "content": EXTRACTION_PROMPT},
                 image_message(extraction_text, screenshots),
@@ -259,7 +259,7 @@ async def _solve(
             yield _event("question", problem_statement=question)
 
         stage = "solution"
-        text = solution_text(answer_language, instructions, prompt)
+        text = solution_text(answer_language, instructions, prompt, screenshot_count=len(screenshots))
         messages.append(_user_message(text, screenshots if input_mode == "image" else [], question))
         async with aclosing(provider.stream(solver, messages)) as answer_stream:
             async for chunk in answer_stream:

@@ -4,6 +4,7 @@ import pytest
 
 from codemate import codex
 from codemate.archive import Archive
+from codemate.prompts import SCREENSHOT_REVIEW
 
 
 def test_catalog_uses_own_login_and_only_image_models(tmp_path, monkeypatch):
@@ -94,6 +95,7 @@ def test_new_thread_followup_and_stream(tmp_path, monkeypatch):
     assert first.context_id != client.last.context_id and not client.last.previous_id
     assert [turn["threadId"] for turn in turns] == ["0", "0", "0", "1"]
     assert [len(turn["input"]) for turn in turns] == [10, 1, 2, 2]
+    assert [SCREENSHOT_REVIEW in turn["input"][0]["text"] for turn in turns] == [False, False, True, False]
     assert "请解释" not in turns[-1]["input"][0]["text"]
     with pytest.raises(codex.CodexError, match="会话已结束"):
         client.solve({**fields, "previous_id": str(first.id)}, [])
@@ -119,6 +121,7 @@ def test_restart_injects_original_turns_and_checks_account(tmp_path, monkeypatch
     fields = {"answer_language":"简体中文","codex_model":"vision"}
     c.solve({**fields, "instructions":"第一轮 F1"}, ["YQ=="])
     c.solve({**fields, "previous_id":str(c.last.id), "followup":"第二轮 F2"}, ["Yg=="])
+    assert SCREENSHOT_REVIEW in c.last.answer and "第二轮 F2" in c.last.answer
     assert not injected
     follow = {**fields,"previous_id":str(c.last.id)}
     other = codex.Codex(archive)

@@ -11,7 +11,7 @@ from PIL import Image
 
 import codemate.app as api
 from codemate.config import ModelEndpoint, Settings
-from codemate.prompts import EXTRACTION_PROMPT, REVIEW_PROMPT, SOLUTION_PROMPT, SUPPLEMENT_PROMPT
+from codemate.prompts import EXTRACTION_PROMPT, REVIEW_PROMPT, SCREENSHOT_REVIEW, SOLUTION_PROMPT, SUPPLEMENT_PROMPT
 
 
 @pytest.fixture
@@ -173,11 +173,44 @@ def test_followup_uses_previous_answer_and_keeps_context(settings, png):
         assert followup["context_id"] == first_id
         messages = calls[1]["messages"]
         assert messages[-2] == {"role": "assistant", "content": "第一版解法"}
+        assert SCREENSHOT_REVIEW not in messages[1]["content"][0]["text"]
+        assert SCREENSHOT_REVIEW in messages[-1]["content"][0]["text"]
         assert SUPPLEMENT_PROMPT in messages[-1]["content"][0]["text"]
         assert [m["content"][1]["type"] for m in messages if m["role"] == "user"] == ["image_url"] * 2
         result = client.get(f"/api/solutions/{followup['id']}").json()
         assert result["previous_id"] == first_id
         assert result["answer"] == "补图后的解法"
+
+
+def test_text_followup_keeps_editor_lines_separate_from_old_code(settings, png):
+    original = "返回第一个负数的位置。\n预置模板：def first_negative(values): pass"
+    latest = "图 1 失败用例：[0, 5, -2]\n图 2 用户作答\n第 37 行  if value <= 0:"
+    extracted = iter([original, latest])
+    calls = []
+
+    def model(request):
+        body = json.loads(request.content)
+        calls.append(body["messages"])
+        if body["model"] == "vision-extractor":
+            return httpx.Response(200, json={"choices": [{"message": {"content": next(extracted)}}]})
+        return _upstream_stream("上轮解法" if len(calls) == 2 else "核对结果")
+
+    with TestClient(api.create_app(settings, transport=httpx.MockTransport(model))) as client:
+        first = _events(_post_shot(client, png, input_mode="text"))[-1][1]
+        events = _events(client.post("/api/solutions", data={
+            "input_mode": "text", "previous_id": first["id"], "followup": "这个版本呢？",
+        }, files=[("screenshots", (f"shot{i}.png", png, "image/png")) for i in (1, 2)]))
+        assert len(calls) == 4
+        assert calls[2][0]["content"] == EXTRACTION_PROMPT
+        assert original in calls[2][-1]["content"][0]["text"]
+        assert events[1][1]["problem_statement"] == latest
+        messages = calls[3]
+        assert all(isinstance(m["content"], str) for m in messages)
+        assert messages[-2] == {"role": "assistant", "content": "上轮解法"}
+        text = messages[-1]["content"]
+        assert "本轮补充 2 张截图" in text and SCREENSHOT_REVIEW in text
+        assert "这个版本呢？" in text and latest in text and original not in text
+        assert SUPPLEMENT_PROMPT not in text
 
 
 def test_no_image_followups_replay_only_the_selected_branch(settings, png):
@@ -209,6 +242,7 @@ def test_no_image_followups_replay_only_the_selected_branch(settings, png):
         assert "请核对边界条件" in messages[3]["content"]
         assert messages[4]["content"] == "解答2"
         assert REVIEW_PROMPT in messages[-1]["content"]
+        assert SCREENSHOT_REVIEW not in messages[-1]["content"]
         fresh = _events(_post_shot(client, png))[-1][1]
         assert fresh["id"] == fresh["context_id"] != first
         assert len(calls[-1]) == 2

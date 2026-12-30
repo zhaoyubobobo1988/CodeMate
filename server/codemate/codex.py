@@ -241,7 +241,7 @@ class Codex:
             prompt = fields.get("followup") or (SUPPLEMENT_PROMPT if images else REVIEW_PROMPT)
         uid = uuid4()
         context = self.last.context_id if previous else uid
-        text = solution_text(fields["answer_language"], fields.get("instructions"), prompt)
+        text = solution_text(fields["answer_language"], fields.get("instructions"), prompt, screenshot_count=len(images))
         inputs = [{"type": "text", "text": text}]
         inputs.extend({"type": "image", "url": "data:image/png;base64," + image} for image in images)
         emit("started", id=str(uid), context_id=str(context), input_mode="image", model=model, restored=restored)
