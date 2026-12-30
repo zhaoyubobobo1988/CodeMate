@@ -1,8 +1,8 @@
 # <img src="client/codemate_client/codemate.svg" width="40" height="40" align="absmiddle" alt=""> CodeMate
 
-CodeMate 是一款 **Windows 编程练习助手**，支持本机 Codex、官方 API 和第三方 LLM 服务。截下题干和样例，在悬浮窗里看解题思路和带行号的代码。遇到没通过的用例，可以补上自己的代码截图，接着排查错误。
+CodeMate 是一款 **Windows 和 macOS 编程练习助手**，支持本机 Codex、官方 API 和第三方 LLM 服务。截下题干和样例，在悬浮窗里看解题思路和带行号的代码。遇到没通过的用例，可以补上自己的代码截图，接着排查错误。
 
-**[下载 Windows 安装版](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/CodeMate-Setup-x64.exe)**　·　[下载便携版 ZIP](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/CodeMate-Windows-x64.zip)　·　[快速上手](#快速上手)　·　[客户端说明](client/README.md)
+**[下载 Windows 安装版](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/CodeMate-Setup-x64.exe)**　·　[下载 Windows 便携版](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/CodeMate-Windows-x64.zip)　·　[macOS 本地版](client/README.md#macos-本地版)　·　[快速上手](#快速上手)　·　[客户端说明](client/README.md)
 
 ## 使用演示
 
@@ -17,6 +17,8 @@ https://github.com/user-attachments/assets/f3cb74ea-3ead-4c26-b92b-185ec8cf51a2
 ## 快速上手
 
 ### 1. 安装与启动
+
+**macOS**　在 Finder 中双击本地构建的 `dist/CodeMate.app`。如果只有源码，按[下方说明](#从源码启动)运行。首次截图时，按提示授权屏幕录制。也可以按 `Control+Shift+Command+4` 框选题图，再回到悬浮窗按 `Command+V` 粘贴。
 
 [Windows x64 最新版](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest) 自带运行环境。安装版双击安装后从开始菜单打开，便携版完整解压后运行 `CodeMate.exe`。安装程序尚未签名，可用 [SHA256SUMS.txt](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/SHA256SUMS.txt) 校验下载文件。
 
@@ -36,6 +38,8 @@ https://github.com/user-attachments/assets/f3cb74ea-3ead-4c26-b92b-185ec8cf51a2
 
 点悬浮条上的滑杆图标，选好编程语言和截图模式，再按下方快捷键操作。
 
+Mac 上的 `Ctrl` 对应 Control（⌃），`Enter` 可用 Return（↩）。默认快捷键只在窗口内生效，跨应用使用时请在设置中开启对应的全局快捷键。
+
 | 想做什么 | 默认快捷键 | 操作 |
 | --- | --- | --- |
 | 截下题目 | `Ctrl+H` | 全屏或局部截图，题干和样例可以分开截，每次最多提交 9 张。 |
@@ -53,6 +57,14 @@ https://github.com/user-attachments/assets/f3cb74ea-3ead-4c26-b92b-185ec8cf51a2
 
 ## 从源码启动
 
+在 macOS 14.4 或更新版本上安装 uv，在项目根目录运行以下命令。也可以双击 `client/Start-CodeMate.command`。
+
+```sh
+./client/Start-CodeMate.command
+```
+
+需要自带运行环境的 Mac 应用时，在项目根目录运行 `python3 tools/build_macos.py`。详见 [Mac 构建和使用说明](client/README.md#macos-本地版)。
+
 在 Windows x64 上安装 Git 和 uv，在项目根目录运行以下命令。
 
 ```powershell
@@ -68,6 +80,6 @@ uv run --project client --locked python -m pytest client/tests -q
 uv run --project server --locked python -m pytest server/tests -q
 ```
 
-- [客户端说明](client/README.md)涵盖界面、快捷键、本机 Codex 和 Windows 打包。
+- [客户端说明](client/README.md)涵盖界面、快捷键、本机 Codex、Windows 和 macOS 打包。
 - [服务端说明](server/README.md)涵盖模型配置、图片输入、题干提取和流式接口。
 - [服务端环境变量示例](server/.env.example)可以复制为本机的 `server/.env`。请勿提交密钥、题图和个人答题记录。

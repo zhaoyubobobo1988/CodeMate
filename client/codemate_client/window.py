@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, QTimer, Qt
@@ -13,7 +14,7 @@ from .controls import ActionButton, app_icon, divider, icon, style_quick_choice
 from .floating import FloatingPane, ThemePicker
 from .preferences import LANGUAGES, Preferences, protect, save_bytes, settings_file, unprotect
 from .settings_dialog import SettingsDialog, screenshot_mode_picker
-from .shortcuts import GlobalKeys, keystroke, protected_ctrl
+from .shortcuts import REPEATABLE, GlobalKeys, keystroke, protected_ctrl
 from .transport import SolveClient
 from .tray import ScreenshotTray
 
@@ -130,13 +131,14 @@ class MainWindow(QMainWindow):
         form.setVerticalSpacing(7)
         self.screenshot_mode = screenshot_mode_picker(self.prefs.screenshot_mode)
         self.theme_picker = ThemePicker()
-        self.privacy_toggle = QCheckBox("隐形模式")
+        self.privacy_toggle = QCheckBox("隐形模式", panel)
         self.privacy_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.privacy_toggle.setEnabled(supports_capture_exclusion())
         if self.privacy_toggle.isEnabled():
             self.privacy_toggle.setToolTip("本机仍可见，支持此功能的共享和录屏会排除 CodeMate。请先预览确认。")
-        else:
+        elif sys.platform != "darwin":
             self.privacy_toggle.setToolTip("隐形模式需要 Windows 10 2004 或更高版本。")
+        if not self.privacy_toggle.isEnabled():
             self.prefs.exclude_from_capture = False
         self.privacy_toggle.setChecked(self.prefs.exclude_from_capture)
         self.privacy_toggle.toggled.connect(self._change_privacy)
@@ -149,6 +151,9 @@ class MainWindow(QMainWindow):
         for col, (label, widget) in enumerate((("快捷键截图模式", self.screenshot_mode),
                                                ("编程语言", self.language_picker), ("外观", self.theme_picker),
                                                ("共享与录屏", self.privacy_toggle))):
+            if widget is self.privacy_toggle and sys.platform == "darwin" and not widget.isEnabled():
+                widget.hide()
+                continue
             title = QLabel(label)
             title.setObjectName("fieldTitle")
             title.setBuddy(widget)
@@ -397,6 +402,8 @@ class MainWindow(QMainWindow):
         theme = self.prefs.theme
         dark = theme in ("dark", "transparent-white")
         style = (folder / "theme.qss").read_text(encoding="utf-8")
+        if sys.platform == "darwin":
+            style = style.replace("Microsoft YaHei UI", "PingFang SC").replace("Consolas", "Menlo")
         if dark:
             style += (folder / "dark.qss").read_text(encoding="utf-8")
         self.dock.setProperty("theme", theme)
@@ -560,6 +567,8 @@ class MainWindow(QMainWindow):
                        and self._capture_screen is not None)
         self.full_button.setEnabled(can_capture)
         self.area_button.setEnabled(can_capture)
+        if sys.platform == "darwin":
+            self.dock.paste.setEnabled(unlocked and (count < MAX_SCREENSHOTS or self._reviewing))
         self.screenshot_mode.setEnabled(unlocked)
         self.language_picker.setEnabled(unlocked)
         self.instructions.setEnabled(unlocked)
@@ -596,6 +605,13 @@ class MainWindow(QMainWindow):
     def _start_capture(self, *, region: bool):
         self.capture_notice.hide()
         self.capture.start(self._capture_screen, region=region)
+
+    def paste_image(self):
+        image = QApplication.clipboard().image()
+        if image.isNull():
+            self._show_capture_notice("剪贴板中没有图片。按 ⇧⌃⌘4 框选题目，再按 ⌘V 粘贴。")
+            return
+        self._queue_capture(image)
 
     def _set_capturing(self, active):
         self._capturing = active
@@ -671,7 +687,7 @@ class MainWindow(QMainWindow):
     def _save_session(self, data):
         self._show_context(data)
         # Keep pictures and the model's input history in the existing archive.
-        # Only the last successfully displayed transcript is cached under Windows DPAPI.
+        # Encrypt only the last successfully displayed transcript for automatic recovery.
         saved = {**data, "source": self.prefs.context_key(), "transcript": self._transcript}
         try:
             save_bytes(self._session_path, protect(saved).encode("ascii"))
@@ -792,15 +808,18 @@ class MainWindow(QMainWindow):
             return False
         event.accept()
         if action and event.type() == QEvent.Type.KeyPress:
-            if not event.isAutoRepeat() or action.startswith(("moveWindow", "scroll", "pagination", "zoom")):
+            if not event.isAutoRepeat() or action.startswith(REPEATABLE):
                 self._perform(action)
         return True
+
+    def perform_global(self, action):
+        if not self._capturing and QApplication.activeModalWidget() is None:
+            self._perform(action)
 
     def nativeEvent(self, event_type, message):
         action = self._global.action(message)
         if action:
-            if not self._capturing and QApplication.activeModalWidget() is None:
-                self._perform(action)
+            self.perform_global(action)
             return True, 0
         return super().nativeEvent(event_type, message)
 

@@ -1,10 +1,18 @@
 import base64
+import sys
 
 import pytest
 
 from codemate import codex
 from codemate.archive import Archive
 from codemate.prompts import SCREENSHOT_REVIEW
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS Finder launch")
+def test_finder_discovers_bundled_codex(monkeypatch):
+    bundled = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+    monkeypatch.setattr(codex.shutil, "which", lambda path: path if path == bundled else None)
+    assert codex.executable() == bundled
 
 
 def test_catalog_uses_own_login_and_only_image_models(tmp_path, monkeypatch):

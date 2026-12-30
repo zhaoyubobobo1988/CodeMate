@@ -1,4 +1,5 @@
 """Shared icons and controls for the floating toolbar."""
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -121,7 +122,7 @@ class ActionButton(QPushButton):
             painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
             color = option.palette.buttonText().color()
             painter.setPen(color)
-            shortcut = QFont("Segoe UI")
+            shortcut = QFont(self.font()) if sys.platform == "darwin" else QFont("Segoe UI")
             shortcut.setPixelSize(12)
             metrics = QFontMetrics(shortcut)
             gap = 23

@@ -13,7 +13,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from .archive import Archive, Screenshot, SolutionResult, compact_replies
-from .config import Settings
+from .config import Settings, desktop_dir
 from .prompts import REVIEW_PROMPT, SOLUTION_PROMPT, SUPPLEMENT_PROMPT, solution_text
 
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -32,6 +32,14 @@ class CodexLimitError(CodexError):
 
 def executable() -> str:
     binary = shutil.which("codex.exe" if os.name == "nt" else "codex")
+    if not binary and sys.platform == "darwin":
+        # Finder doesn't inherit the PATH set by a user's shell.
+        for apps in (Path("/Applications"), Path.home() / "Applications"):
+            for bundled in ("Codex.app/Contents/Resources/codex",
+                            "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"):
+                if binary := shutil.which(str(apps / bundled)):
+                    return binary
+        binary = shutil.which("codex", path=f"{Path.home()}/.local/bin:/opt/homebrew/bin:/usr/local/bin")
     if not binary and os.name == "nt":
         # Explorer-launched applications may not inherit the desktop app's PATH.
         package = subprocess.run(
@@ -78,7 +86,7 @@ class Codex:
 
     def connect(self):
         if self.process is None:
-            workspace = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CodeMate/codex-workspace"
+            workspace = desktop_dir() / "codex-workspace"
             workspace.mkdir(parents=True, exist_ok=True)
             args = [executable(), "app-server", "--forced-login-method", "chatgpt", "--listen", "stdio://",
                     "-c", "mcp_servers={}", "-c", 'web_search="disabled"']

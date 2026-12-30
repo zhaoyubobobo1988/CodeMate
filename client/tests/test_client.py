@@ -1,8 +1,10 @@
 import ctypes
 import json
 import os
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
+from types import SimpleNamespace
 from uuid import uuid4
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -26,6 +28,21 @@ from codemate_client.window import MainWindow
 @pytest.fixture(scope="session")
 def qt_app():
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def desktop_storage(monkeypatch):
+    if sys.platform == "darwin":
+        # Mock only Keychain I/O. Exercise the real encryption and Qt storage.
+        from keyring.backends.macOS import Keyring
+
+        entries = {}
+        monkeypatch.setattr(Keyring, "get_password", lambda self, name, account: entries.get((name, account)))
+        monkeypatch.setattr(Keyring, "set_password",
+                            lambda self, name, account, key: entries.update({(name, account): key}))
+        return entries
+    if os.name != "nt":
+        pytest.skip("No desktop credential store")
 
 
 def shot():
@@ -178,7 +195,10 @@ def test_floating_toolbar_is_the_only_window_layout(qt_app, tmp_path, monkeypatc
     try:
         assert window.centralWidget() is window.dock
         assert window.windowFlags() & Qt.WindowType.FramelessWindowHint
-        assert [a.text() for a in window.dock.more.menu().actions()] == ["模型与快捷键设置", "重新开始"]
+        expected = ["模型与快捷键设置", "重新开始"]
+        if sys.platform == "darwin":
+            expected.insert(1, "粘贴题图")
+        assert [a.text() for a in window.dock.more.menu().actions()] == expected
         opened = []
         monkeypatch.setattr(SettingsDialog, "exec", lambda dialog: opened.append(dialog))
         window.dock.settings.trigger()
@@ -1093,9 +1113,8 @@ def test_language_counts_towards_instructions_limit():
         Preferences(instructions="a" * 2000).form()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI")
 @pytest.mark.parametrize("provider", ["api", "codex"])
-def test_resume_completed_only_no_resubmit_after_reset(qt_app, tmp_path, monkeypatch, provider):
+def test_resume_completed_only_no_resubmit_after_reset(qt_app, tmp_path, monkeypatch, provider, desktop_storage):
     path = tmp_path / "preferences.json"
     Preferences(provider=provider, codex_model="test-vision").save(path)
     def start():
@@ -1238,8 +1257,7 @@ def test_api_presets_are_editable_and_keep_credentials_separate(qt_app, tmp_path
     window.close()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI")
-def test_official_and_third_party_profiles_survive_switch_and_reopen(qt_app, tmp_path):
+def test_official_and_third_party_profiles_survive_switch_and_reopen(qt_app, tmp_path, desktop_storage):
     path = tmp_path / "settings.json"
     official, qwen, third = (str(uuid4()) for _ in range(3))
     base = {"region": "cn", "name": "DeepSeek", "model": "deepseek-flash", "vision": True}
@@ -1316,8 +1334,7 @@ def test_switch_between_text_and_image_solvers(qt_app, tmp_path, monkeypatch):
     window.close()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI")
-def test_custom_model_profile_protected_and_routed(qt_app, tmp_path):
+def test_custom_model_profile_protected_and_routed(qt_app, tmp_path, desktop_storage):
     path = tmp_path / "settings.json"
     window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
     dialog = SettingsDialog(window, window.prefs)
@@ -1356,3 +1373,126 @@ def test_custom_model_profile_protected_and_routed(qt_app, tmp_path):
     assert loaded.form()["solver_id"] == uid
     assert "unit-test-private-value" not in str(loaded.form())
     window.close()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS Keychain")
+def test_mac_keychain_failure_never_writes_plaintext(tmp_path, desktop_storage, monkeypatch):
+    from keyring.backends.macOS import Keyring
+    from keyring.errors import KeyringLocked
+    from codemate_client.preferences import settings_file
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    path = settings_file()
+    assert path == tmp_path / "Library/Application Support/CodeMate/settings.json"
+    prefs = Preferences(models={"test": {"api_key": "example-secret"}})
+    prefs.save(path)
+    saved = path.read_bytes()
+    assert b"models_keychain" in saved and b"example-secret" not in saved
+    assert Preferences.load(path).models == prefs.models
+    desktop_storage.clear()
+    with pytest.raises(ValueError, match="钥匙串"):
+        Preferences.load(path)
+    assert not desktop_storage
+
+    def denied(*args):
+        raise KeyringLocked()
+
+    monkeypatch.setattr(Keyring, "set_password", denied)
+    with pytest.raises(ValueError, match="钥匙串"):
+        prefs.save(path)
+    assert path.read_bytes() == saved
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS screen capture")
+def test_mac_denied_capture_then_clipboard(qt_app, tmp_path, monkeypatch):
+    from codemate_client import capture
+
+    requests = []
+    monkeypatch.setattr(capture, "mac_capture_access", lambda: requests.append(True))
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), tmp_path / "settings.json")
+    window.show()
+    try:
+        assert not requests
+        window.dock.options.click()
+        assert not window.privacy_toggle.isVisible()
+        window.area_button.click()
+        assert requests == [True] and "录制" in window.capture_notice.text()
+        assert window.isVisible() and not window._capturing and not window.tray.count
+        monkeypatch.setattr(QApplication, "clipboard", lambda: SimpleNamespace(image=shot))
+        window.dock.paste.trigger()
+        assert window.tray.count == 1 and window.capture_notice.isHidden()
+        window._set_solving(True)
+        assert not window.dock.paste.isEnabled()
+        assert len(requests) == 1
+    finally:
+        window.close()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS shortcut translation")
+def test_mac_modifier_translation_and_global_bindings(qt_app, monkeypatch):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+    from codemate_client.mac_hotkeys import mac_key
+    from codemate_client.shortcuts import _sequence, invalid_keys, keystroke
+
+    monkeypatch.setattr(QGuiApplication, "platformName", lambda: "cocoa")
+    ctrl = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_H, Qt.KeyboardModifier.MetaModifier)
+    cmd = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_H, Qt.KeyboardModifier.ControlModifier)
+    assert keystroke(ctrl) == "Ctrl+H" and keystroke(cmd) == "Cmd+H"
+    assert not invalid_keys(dict(DEFAULTS, captureScreenshot="Cmd+H"))
+    assert mac_key(_sequence("Ctrl+H")[0]) == (4, 4096)
+    assert mac_key(_sequence("Cmd+H")[0]) == (4, 256)
+    assert len({mac_key(_sequence(key)[0]) for key in DEFAULTS.values()}) == len(DEFAULTS)
+    with pytest.raises(ValueError):
+        mac_key(_sequence("X")[0])
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS global shortcuts")
+def test_mac_global_retry_cleanup_and_held_key(qt_app, tmp_path, monkeypatch):
+    from codemate_client import mac_hotkeys
+
+    registered = {}
+    busy = True
+
+    class FakeHotKeys:
+        def __init__(self, dispatch):
+            self.dispatch = dispatch
+
+        def register(self, number, combo):
+            if busy and combo.key() == Qt.Key.Key_Left:
+                return False
+            assert number not in registered
+            registered[number] = combo
+            return True
+
+        def unregister(self, number):
+            del registered[number]
+
+        def close(self):
+            assert not registered
+
+    monkeypatch.setattr(mac_hotkeys, "MacHotKeys", FakeHotKeys)
+    path = tmp_path / "settings.json"
+    Preferences(global_keys=True, global_move_keys=True).save(path)
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    calls = []
+    monkeypatch.setattr(window, "_perform", calls.append)
+    window.show()
+    try:
+        keys = window._global
+        assert list(keys.pending.values()) == ["moveWindowLeft"]
+        busy = False
+        window._retry_global_keys()
+        assert not keys.pending and len(registered) == 9
+        press = next(n for n, name in keys.active.items() if name == "processScreenshots")
+        keys.mac.dispatch(press, False)
+        keys.mac.dispatch(press, True)
+        wait_until(lambda: calls)
+        assert calls == ["processScreenshots"]
+        window.hide()
+        assert set(keys.active.values()) == keys.minimized
+        window.show()
+        assert len(registered) == 9
+    finally:
+        window.close()
+    assert not registered

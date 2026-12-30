@@ -1,5 +1,6 @@
 """Read-only Markdown viewer for streamed answers, with plain source kept for follow-ups."""
 import re
+import sys
 from functools import lru_cache
 
 from pygments.lexers import get_lexer_by_name
@@ -14,6 +15,8 @@ from PySide6.QtWidgets import QTextEdit
 
 from .controls import icon
 from .formulas import insert_formulas, split_formulas
+
+CODE_FONTS = ["Menlo", "PingFang SC"] if sys.platform == "darwin" else ["Consolas", "Microsoft YaHei UI"]
 
 
 def _fenced_code(markdown):
@@ -151,7 +154,7 @@ class AnswerView(QTextEdit):
         self.rendered.emit()
 
     def _style_blocks(self, lengths):
-        self._number_font = QFont("Consolas")
+        self._number_font = QFont(CODE_FONTS[0])
         self._number_font.setPixelSize(max(10, self.font().pixelSize() - 2))
         digits = max(2, len(str(self.source.count("\n") + 1)))
         self._gutter = QFontMetrics(self._number_font).horizontalAdvance("0" * digits) + 16
@@ -180,7 +183,7 @@ class AnswerView(QTextEdit):
                 cursor.setBlockFormat(fmt)
                 cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
                 char = QTextCharFormat()
-                char.setFontFamilies(["Consolas", "Microsoft YaHei UI"])
+                char.setFontFamilies(CODE_FONTS)
                 cursor.mergeCharFormat(char)
             else:
                 fmt.setLineHeight(132, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)

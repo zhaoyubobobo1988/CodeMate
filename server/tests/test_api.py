@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import sys
 from io import BytesIO
 from uuid import uuid4
 
@@ -395,21 +396,33 @@ def test_missing_provider_is_visible(settings, png):
         assert _post_shot(client, png, input_mode="text").status_code == 503
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI")
+@pytest.mark.skipif(sys.platform not in ("darwin", "win32"), reason="Desktop profile storage")
 def test_desktop_profiles_use_local_credentials_and_separate_routes(settings, png, tmp_path, monkeypatch):
-    import win32crypt
-
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     solver, extractor = str(uuid4()), str(uuid4())
     profiles = {
         solver: dict(base_url="https://custom.example.test/v1", model="custom", vision=False,
                      api_key="test-only", headers={"X-Group": "demo"}, extra_body={"temperature": 0.4}),
         extractor: dict(base_url="https://ocr.example.test/v1", model="scan", vision=True),
     }
-    protected = win32crypt.CryptProtectData(json.dumps(profiles).encode(), "CodeMate", None, None, None, 1)
-    file = tmp_path / "CodeMate" / "settings.json"
-    file.parent.mkdir()
-    file.write_text(json.dumps({"models_dpapi": base64.b64encode(protected).decode("ascii")}))
+    if sys.platform == "darwin":
+        from cryptography.fernet import Fernet
+        from keyring.backends.macOS import Keyring
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+        key = Fernet.generate_key().decode()
+        keys = {("CodeMate", "local-encryption-v1"): key}
+        monkeypatch.setattr(Keyring, "get_password", lambda self, name, account: keys[(name, account)])
+        payload = {"models_keychain": Fernet(key).encrypt(json.dumps(profiles).encode()).decode()}
+        file = tmp_path / "Library/Application Support/CodeMate/settings.json"
+    else:
+        import win32crypt
+
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+        protected = win32crypt.CryptProtectData(json.dumps(profiles).encode(), "CodeMate", None, None, None, 1)
+        payload = {"models_dpapi": base64.b64encode(protected).decode("ascii")}
+        file = tmp_path / "CodeMate" / "settings.json"
+    file.parent.mkdir(parents=True)
+    file.write_text(json.dumps(payload))
     calls = []
 
     def model(request):
