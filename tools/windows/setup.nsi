@@ -7,16 +7,16 @@ Name "CodeMate"
 OutFile "CodeMate-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\CodeMate"
 SetCompressor zlib
-VIProductVersion "0.1.2.0"
+VIProductVersion "0.1.3.0"
 VIAddVersionKey "ProductName" "CodeMate"
 VIAddVersionKey "FileDescription" "CodeMate 安装程序"
-VIAddVersionKey "FileVersion" "0.1.2"
+VIAddVersionKey "FileVersion" "0.1.3"
 VIAddVersionKey "LegalCopyright" "CodeMate"
 
 !define MUI_ICON "CodeMate.ico"
 !define MUI_UNICON "CodeMate.ico"
 !define MUI_WELCOMEPAGE_TITLE "安装 CodeMate"
-!define MUI_WELCOMEPAGE_TEXT "安装到当前用户的电脑账户，并创建桌面和开始菜单快捷方式。$\r$\n$\r$\n首次打开时，可以选择使用本机 Codex 或配置自己的 API。"
+!define MUI_WELCOMEPAGE_TEXT "安装到当前用户的电脑账户，并创建桌面和开始菜单快捷方式。$\r$\n$\r$\n首次打开时，可以选择本机 Codex、官方 API 或第三方 LLM 服务。"
 !define MUI_WELCOMEPAGE_TITLE_3LINES
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -56,7 +56,7 @@ Section
   CreateShortcut "$SMPROGRAMS\CodeMate.lnk" "$INSTDIR\CodeMate.exe"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "CodeMate"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\CodeMate.exe"
-  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "0.1.2"
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "0.1.3"
   WriteRegStr HKCU "${UNINSTALL}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1

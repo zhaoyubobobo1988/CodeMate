@@ -381,8 +381,11 @@ class MainWindow(QMainWindow):
         try:
             set_capture_exclusion(window, enabled)
         except OSError as exc:
-            state = "开启" if enabled else "关闭"
-            self._show_capture_notice(f"此窗口无法{state}隐形模式，请检查共享预览。{exc}")
+            if enabled and window.objectName() == "previewDialog":
+                self._show_capture_notice("无法保护题图预览，已取消本次预览。截图仍保留在列表中。")
+            else:
+                state = "开启" if enabled else "关闭"
+                self._show_capture_notice(f"此窗口无法{state}隐形模式，请检查共享预览。{exc}")
             return False
         window.setProperty("excludedFromCapture", enabled)
         return True

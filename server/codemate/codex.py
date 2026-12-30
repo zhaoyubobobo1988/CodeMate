@@ -88,7 +88,7 @@ class Codex:
                 args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 cwd=workspace, creationflags=HIDDEN,
             )
-            self.call("initialize", {"clientInfo": {"name": "codemate", "title": "CodeMate", "version": "0.1.2"}})
+            self.call("initialize", {"clientInfo": {"name": "codemate", "title": "CodeMate", "version": "0.1.3"}})
             self.send({"method": "initialized", "params": {}})
         account = self.call("account/read", {"refreshToken": False}).get("account")
         if not account or account["type"] != "chatgpt":

@@ -139,31 +139,36 @@ class ScreenshotTray(QWidget):
         if index < 0:
             return
         screenshot = self._screenshots[index]
-        image = QPixmap()
-        image.loadFromData(screenshot.content, "PNG")
         bounds = self.screen().availableGeometry()
-        image = image.scaled(
+        size = QSize(screenshot.width, screenshot.height).scaled(
             max(240, min(1100, bounds.width() - 120)),
             max(160, min(720, bounds.height() - 170)),
             Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
         )
         dialog = QDialog(self)
         dialog.setObjectName("previewDialog")
-        dialog.setWindowTitle(f"{self.list.item(index).text()} · {screenshot.width} × {screenshot.height}")
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.setWindowModality(Qt.WindowModality.WindowModal)
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(16, 16, 16, 16)
         preview = QLabel()
-        preview.setAccessibleName(f"题图 {index + 1} 预览")
-        preview.setPixmap(image)
+        preview.setMinimumSize(size)
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(preview)
         close = QPushButton("Close" if self._english else "关闭")
         close.clicked.connect(dialog.accept)
         layout.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
+        # The application's Show event filter runs during open(). Keep the dialog empty until it returns.
         dialog.open()
+        if self.window().property("excludedFromCapture") and not dialog.property("excludedFromCapture"):
+            dialog.reject()
+            return
+        image = QPixmap()
+        image.loadFromData(screenshot.content, "PNG")
+        dialog.setWindowTitle(f"{self.list.item(index).text()} · {screenshot.width} × {screenshot.height}")
+        preview.setAccessibleName(f"题图 {index + 1} 预览")
+        preview.setPixmap(image.scaled(size, Qt.AspectRatioMode.KeepAspectRatio,
+                                      Qt.TransformationMode.SmoothTransformation))
         close.setFocus()
 
     def _update_buttons(self) -> None:

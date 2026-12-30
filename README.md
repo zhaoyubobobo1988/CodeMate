@@ -1,8 +1,8 @@
 # <img src="client/codemate_client/codemate.svg" width="40" height="40" align="absmiddle" alt=""> CodeMate
 
-CodeMate 是一款 **Windows 编程练习助手**，支持本机 Codex 和自定义 API。截下题干和样例，在悬浮窗里看解题思路和带行号的代码。遇到没通过的用例，补一张截图就能接着问。
+CodeMate 是一款 **Windows 编程练习助手**，支持本机 Codex、官方 API 和第三方 LLM 服务。截下题干和样例，在悬浮窗里看解题思路和带行号的代码。遇到没通过的用例，可以补上自己的代码截图，接着排查错误。
 
-**[下载 Windows 安装版](https://github.com/zhaoyubobobo1988/CodeMate/releases/download/v0.1.2/CodeMate-Setup-x64.exe)**　·　[下载便携版 ZIP](https://github.com/zhaoyubobobo1988/CodeMate/releases/download/v0.1.2/CodeMate-Windows-x64.zip)　·　[快速上手](#快速上手)　·　[客户端说明](client/README.md)
+**[下载 Windows 安装版](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/CodeMate-Setup-x64.exe)**　·　[下载便携版 ZIP](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/CodeMate-Windows-x64.zip)　·　[快速上手](#快速上手)　·　[客户端说明](client/README.md)
 
 ## 使用演示
 
@@ -18,14 +18,17 @@ https://github.com/user-attachments/assets/f3cb74ea-3ead-4c26-b92b-185ec8cf51a2
 
 ### 1. 安装与启动
 
-[Windows x64 试用版 v0.1.2](https://github.com/zhaoyubobobo1988/CodeMate/releases/tag/v0.1.2) 自带运行环境。安装版双击安装后从开始菜单打开，便携版完整解压后运行 `CodeMate.exe`。安装程序尚未签名，可用 [SHA256SUMS.txt](https://github.com/zhaoyubobobo1988/CodeMate/releases/download/v0.1.2/SHA256SUMS.txt) 校验下载文件。
+[Windows x64 最新版](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest) 自带运行环境。安装版双击安装后从开始菜单打开，便携版完整解压后运行 `CodeMate.exe`。安装程序尚未签名，可用 [SHA256SUMS.txt](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/SHA256SUMS.txt) 校验下载文件。
 
 ### 2. 选择解题模型
 
 打开悬浮条的 **… → 模型与快捷键设置 → 解题模型**，任选一种方式，确认后保存。
 
-- **本机 Codex**　先在电脑上用自己的 ChatGPT 账号登录 Codex，再点「使用本机 Codex」。CodeMate 会匹配账号可用的看图模型。
-- **自定义 API**　填写 OpenAI 兼容服务的基础 URL（含版本路径，如 `/v1`）、模型名称和 API 密钥。模型能看图时选「直接看图」。如果它只能读文字，选「先提取题干，再发文字」，另外指定一个能看图的提取模型。
+- **本机 Codex**　用自己的 ChatGPT 账号登录本机 Codex，再点「自动配置本机 Codex」，确认匹配的看图模型。
+- **官方 API**　点「添加官方 API」，选择 DeepSeek 官方或通义千问等厂商，填写自己的密钥并确认模型 ID。
+- **第三方 LLM 服务**　点「添加第三方服务」，填写平台的 OpenAI 兼容地址、密钥和模型 ID。通过阿里云百炼调用 DeepSeek 时选这一项。
+
+优先选能直接看图的模型。使用纯文字模型时，选「先提取题干，再发文字」，另外指定一个能看图的提取模型。详见[配置截图解题](client/README.md#配置截图解题)。
 
 题图和追问会按配置发送给所选模型服务，使用你自己的账号额度。本地会保留题图和解答，截图前请避开个人信息和密钥。
 
@@ -42,6 +45,8 @@ https://github.com/user-attachments/assets/f3cb74ea-3ead-4c26-b92b-185ec8cf51a2
 
 阅读代码时，点击一行即可高亮，再点一次取消。「复制代码」会保留缩进并去掉行号。
 
+**排查没通过的用例**　把自己的代码和失败用例截下来，按 `Ctrl+D`。尽量截到编辑器左侧的行号。模型确认错误且题意明确时，会先指出原句、原因和改法，再给出完整修正版。行号不可见时会用函数名和原语句定位。只补题面或空模板时，继续按题意解答。
+
 想问得更具体，可以在答案下方输入问题，按回车发送。重启后也能[接着上次的题目追问](client/README.md#重启后继续解题)。下面是针对 HJ113 的一个追问。
 
 > 为什么每个元素最多只会变化 30 次？能用二进制举个例子吗？
@@ -54,7 +59,7 @@ https://github.com/user-attachments/assets/f3cb74ea-3ead-4c26-b92b-185ec8cf51a2
 .\client\Start-CodeMate.cmd
 ```
 
-启动器会准备 Python 环境并启动本地服务。模型配置见[解题来源](client/README.md#解题来源)。
+启动器会准备 Python 环境并启动本地服务。打开悬浮条的「… → 模型与快捷键设置 → 解题模型」，选择「本机 Codex」「官方 API」或「第三方 LLM 服务」。确认看图模型后点「保存设置」。详见[解题来源和模型配置](client/README.md#解题来源)。
 
 ## 开发与测试
 

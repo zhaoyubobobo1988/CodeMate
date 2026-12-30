@@ -11,12 +11,12 @@ import pytest
 from PySide6.QtCore import QElapsedTimer, QPoint, QRect, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QTextCursor, QTextDocument
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QPushButton
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QLabel, QPushButton
 
 from codemate_client.answer import AnswerView
 from codemate_client.capture import RegionOverlay, image_rectangle
 from codemate_client.preferences import Preferences
-from codemate_client.settings_dialog import ModelDialog, SettingsDialog
+from codemate_client.settings_dialog import CODEX, OFFICIAL, THIRD_PARTY, ModelDialog, SettingsDialog
 from codemate_client.shortcuts import DEFAULTS
 from codemate_client.transport import ServerEvents, SolveClient
 from codemate_client.tray import ScreenshotTray
@@ -465,7 +465,8 @@ def test_capture_exclusion_follows_visible_windows_and_reopens(qt_app, tmp_path,
         window._queue_capture(shot())
         window.tray.preview_selected()
         preview = window.tray.findChild(QDialog, "previewDialog")
-        assert calls[preview]
+        assert calls[preview] and preview.isVisible()
+        assert not preview.findChild(QLabel).pixmap().isNull()
         preview.reject()
         overlay = RegionOverlay(window.screen(), shot())
         overlay.show()
@@ -490,6 +491,45 @@ def test_capture_exclusion_follows_visible_windows_and_reopens(qt_app, tmp_path,
         dialog.close()
     finally:
         reopened.close()
+
+
+@pytest.mark.parametrize("trigger", ["button", "double_click", "return"])
+def test_rejected_preview_never_displays_image(qt_app, tmp_path, monkeypatch, trigger):
+    from codemate_client import window as ui
+
+    images_at_request = []
+
+    def refuse_preview(widget, enabled):
+        if enabled and widget.objectName() == "previewDialog":
+            images_at_request.append(any(not label.pixmap().isNull() for label in widget.findChildren(QLabel)))
+            raise OSError("preview unavailable")
+
+    monkeypatch.setattr(ui, "supports_capture_exclusion", lambda: True)
+    monkeypatch.setattr(ui, "set_capture_exclusion", refuse_preview)
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), tmp_path / "settings.json")
+    window.show()
+    try:
+        window.privacy_toggle.click()
+        window._queue_capture(shot())
+        tray = window.tray
+        before = tray.screenshots
+        tray.list.setFocus()
+        wait_until(lambda: tray.list.hasFocus())
+        if trigger == "button":
+            tray.preview_button.click()
+        elif trigger == "double_click":
+            point = tray.list.visualItemRect(tray.list.currentItem()).center()
+            QTest.mouseClick(tray.list.viewport(), Qt.MouseButton.LeftButton, pos=point)
+            assert not images_at_request
+            QTest.mouseDClick(tray.list.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        else:
+            QTest.keyClick(tray.list, Qt.Key.Key_Return)
+        assert images_at_request == [False]
+        assert not any(d.isVisible() for d in tray.findChildren(QDialog, "previewDialog"))
+        assert window.capture_notice.isVisible() and "已取消" in window.capture_notice.text()
+        assert tray.screenshots == before and window.privacy_toggle.isChecked()
+    finally:
+        window.close()
 
 
 def test_capture_exclusion_failure_does_not_claim_success(qt_app, tmp_path, monkeypatch):
@@ -1060,8 +1100,10 @@ def test_use_local_codex_matches_model_without_overwriting_manual_choice(qt_app,
     service.codex.detect = lambda: service.codex.catalog.emit(["manual", "mine"], "mine", "已匹配本机配置。")
     dialog = SettingsDialog(window, window.prefs)
     try:
+        dialog.provider.setCurrentIndex(CODEX)
+        assert dialog.codex_model.currentText() == "manual" and dialog.add_model.isHidden()
         dialog.use_codex.click()
-        assert dialog.provider.currentData() == "codex" and dialog.codex_model.currentText() == "mine"
+        assert dialog.codex_model.currentText() == "mine"
         assert Preferences.load(path).provider == "api" and "已匹配" in dialog.codex_status.text()
         dialog.codex_model.setCurrentText("manual")
         dialog.refresh_codex.click()
@@ -1081,7 +1123,7 @@ def test_codex_switch_and_no_api_fallback(qt_app, tmp_path, monkeypatch):
     window = MainWindow(service, path)
     service.codex.detect = lambda: service.codex.catalog.emit(["vision"], "vision", "")
     dialog = SettingsDialog(window, window.prefs)
-    dialog.provider.setCurrentIndex(dialog.provider.findData("codex"))
+    dialog.provider.setCurrentIndex(CODEX)
     assert dialog.codex_model.currentText() == "vision" and dialog.add_model.isHidden()
     dialog.accept()
     assert Preferences.load(path).provider == "codex"
@@ -1098,7 +1140,7 @@ def test_codex_switch_and_no_api_fallback(qt_app, tmp_path, monkeypatch):
     change = SettingsDialog(window, window.prefs)
     change.accept()
     assert not change.result() and change.codex_status.text() == "未登录"
-    change.provider.setCurrentIndex(change.provider.findData("api"))
+    change.provider.setCurrentIndex(THIRD_PARTY)
     change.accept()
     assert not window.continue_button.isEnabled() and window.tray.count == 1
     assert window.answer.source == "已答"
@@ -1108,12 +1150,137 @@ def test_codex_switch_and_no_api_fallback(qt_app, tmp_path, monkeypatch):
     window.close()
 
 
+def test_api_presets_are_editable_and_keep_credentials_separate(qt_app, tmp_path):
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), tmp_path / "settings.json")
+    dialog = SettingsDialog(window, window.prefs)
+    dialog.provider.setCurrentIndex(OFFICIAL)
+    assert dialog.solver.currentIndex() == -1
+    dialog.accept()
+    assert not dialog.result() and "先添加官方 API" in dialog.route_hint.text()
+    editor = ModelDialog(dialog, {})
+    assert editor.preset.currentData() == "deepseek" and editor.preset.findData("custom") == -1
+    editor.preset.setCurrentIndex(editor.preset.findData("qwen"))
+    assert editor.url.text() == "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    assert editor.model.text() == "qwen3-vl-plus" and editor.vision.isChecked()
+    assert editor.headers.isHidden() and editor.extra.isHidden()
+    editor.key.setText("example-key")
+    editor.url.setText("https://demo.cn-beijing.maas.aliyuncs.com/api/v1")
+    editor.accept()
+    assert not editor.result() and "/compatible-mode/v1" in editor.error.text()
+    editor.url.setText("https://demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions")
+    editor.accept()
+    assert not editor.result() and "/chat/completions" in editor.error.text()
+    editor.url.setText("https://demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1")
+    editor.model.setText("my-vision-endpoint")
+    assert not editor.vision.isChecked() and "纯文字" in editor.vision_hint.text()
+    editor.vision.setChecked(True)
+    editor.headers.setPlainText('{"X-Org":"example"}')
+    editor.accept()
+    assert editor.result() and editor.profile["name"] == "my-vision-endpoint"
+    edit = ModelDialog(dialog, editor.profile)
+    assert edit.preset.currentData() == "qwen" and edit.vision.isChecked()
+    assert edit.url.text() == editor.url.text() and edit.key.text() == "example-key"
+    assert edit.headers.toPlainText()
+    edit.preset.setCurrentIndex(edit.preset.findData("deepseek"))
+    assert not edit.key.text() and not edit.headers.toPlainText()
+    assert edit.model.text() == "deepseek-flash" and edit.vision.isChecked()
+    assert edit.url.text() == "https://api.deepseek.com"
+    edit.model.setText("deepseek-v4-pro")
+    assert not edit.vision.isChecked()
+    dialog.region.setCurrentIndex(dialog.region.findData("global"))
+    overseas = ModelDialog(dialog, {})
+    overseas.preset.setCurrentIndex(overseas.preset.findData("qwen"))
+    assert overseas.url.text() == "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+    window.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI")
+def test_official_and_third_party_profiles_survive_switch_and_reopen(qt_app, tmp_path):
+    path = tmp_path / "settings.json"
+    official, qwen, third = (str(uuid4()) for _ in range(3))
+    base = {"region": "cn", "name": "DeepSeek", "model": "deepseek-flash", "vision": True}
+    workspace = "https://demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+    original = Preferences(solver_id=third, models={
+        official: {**base, "base_url": "https://api.deepseek.com", "api_key": "official-example"},
+        qwen: {**base, "base_url": workspace, "name": "Qwen", "model": "qwen3-vl-plus"},
+        third: {**base, "base_url": workspace, "api_key": "third-example"},
+    })
+    original.save(path)
+    window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
+    dialog = SettingsDialog(window, window.prefs)
+    assert dialog.provider.count() == 3 and dialog.provider.currentIndex() == THIRD_PARTY
+    assert dialog.solver.currentData() == third and dialog.solver.findData(official) == -1
+    existing = ModelDialog(dialog, dialog.draft.models[third])
+    assert existing.preset.currentData() == "bailian" and existing.key.text() == "third-example"
+    editor = ModelDialog(dialog, {})
+    assert editor.preset.findData("deepseek") == -1 and not editor.key.text() and not editor.url.text()
+    editor.preset.setCurrentIndex(editor.preset.findData("bailian"))
+    assert editor.url.text().endswith("/compatible-mode/v1") and not editor.model.text()
+    assert not editor.vision.isChecked()
+    dialog.provider.setCurrentIndex(OFFICIAL)
+    assert dialog.solver.findData(third) == -1 and dialog.solver.findData(qwen) >= 0
+    dialog.solver.setCurrentIndex(dialog.solver.findData(official))
+    assert ModelDialog(dialog, dialog.draft.models[official]).key.text() == "official-example"
+    dialog.provider.setCurrentIndex(THIRD_PARTY)
+    assert dialog.solver.currentData() == third
+    dialog.accept()
+    assert Preferences.load(path).context_key() == original.context_key()
+    change = SettingsDialog(window, window.prefs)
+    change.provider.setCurrentIndex(OFFICIAL)
+    change.solver.setCurrentIndex(change.solver.findData(official))
+    change.accept()
+    saved = Preferences.load(path)
+    assert saved.models == original.models and saved.form()["solver_id"] == official
+    assert saved.context_key() != original.context_key()
+    reopened = SettingsDialog(window, saved)
+    assert reopened.provider.currentIndex() == OFFICIAL and reopened.solver.currentData() == official
+    window.close()
+
+
+def test_switch_between_text_and_image_solvers(qt_app, tmp_path, monkeypatch):
+    service = SolveClient("http://127.0.0.1:1")
+    service.capabilities = {"extractor_configured": False}
+    window = MainWindow(service, tmp_path / "settings.json")
+    dialog = SettingsDialog(window, window.prefs)
+    dialog.provider.setCurrentIndex(OFFICIAL)
+
+    def add_preset(editor):
+        editor.preset.setCurrentIndex(editor.preset.findData("qwen"))
+        editor.key.setText("example-key")
+        editor.accept()
+        return editor.result()
+
+    monkeypatch.setattr(ModelDialog, "exec", add_preset)
+    dialog.draft.models["text"] = {"name": "文字", "model": "text-only", "vision": False, "region": "cn",
+                                   "preset": "official"}
+    dialog._fill_models("text", "")
+    assert not dialog.route.isEnabled() and "未配置" in dialog.route_hint.text()
+    dialog._edit_model("")
+    image = dialog.solver.currentData()
+    assert dialog.draft.models[image]["model"] == "qwen3-vl-plus"
+    assert dialog.route.currentData() == "image" and dialog.extractor.isHidden()
+    dialog.solver.setCurrentIndex(dialog.solver.findData("text"))
+    assert dialog.route.currentData() == "text" and not dialog.extractor.isHidden()
+    dialog.extractor.setCurrentIndex(dialog.extractor.findData(image))
+    assert "未配置" not in dialog.route_hint.text()
+    dialog.solver.setCurrentIndex(dialog.solver.findData(image))
+    assert dialog.route.currentData() == "image" and dialog.extractor.isHidden()
+    dialog.draft.solver_id = image
+    dialog.draft.input_mode = "text"
+    restored = SettingsDialog(window, dialog.draft)
+    assert restored.route.currentData() == "text" and not restored.extractor.isHidden()
+    window.close()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI")
 def test_custom_model_profile_protected_and_routed(qt_app, tmp_path):
     path = tmp_path / "settings.json"
     window = MainWindow(SolveClient("http://127.0.0.1:1"), path)
     dialog = SettingsDialog(window, window.prefs)
     editor = ModelDialog(dialog, {})
+    editor.preset.setCurrentIndex(editor.preset.findData("custom"))
+    editor.advanced.click()
+    assert not editor.headers.isHidden() and not editor.extra.isHidden()
     editor.url.setText("https://example.test/v1")
     editor.key.setText("unit-test-private-value")
     editor.name.setText("Test")
@@ -1136,7 +1303,7 @@ def test_custom_model_profile_protected_and_routed(qt_app, tmp_path):
     dialog.region.setCurrentIndex(1)
     assert dialog.solver.count() == 1
     dialog.region.setCurrentIndex(0)
-    dialog.solver.setCurrentIndex(1)
+    dialog.solver.setCurrentIndex(dialog.solver.findData(uid))
     dialog.accept()
     saved = path.read_text(encoding="utf-8")
     assert "unit-test-private-value" not in saved and "test-header" not in saved

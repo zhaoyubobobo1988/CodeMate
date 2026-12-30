@@ -1,8 +1,8 @@
 #include <winver.h>
 1 ICON "CodeMate.ico"
 1 VERSIONINFO
-FILEVERSION 0,1,2,0
-PRODUCTVERSION 0,1,2,0
+FILEVERSION 0,1,3,0
+PRODUCTVERSION 0,1,3,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -13,8 +13,8 @@ BEGIN
       VALUE "FileDescription", "CodeMate"
       VALUE "ProductName", "CodeMate"
       VALUE "OriginalFilename", "CodeMate.exe"
-      VALUE "FileVersion", "0.1.2"
-      VALUE "ProductVersion", "0.1.2"
+      VALUE "FileVersion", "0.1.3"
+      VALUE "ProductVersion", "0.1.3"
     END
   END
   BLOCK "VarFileInfo"

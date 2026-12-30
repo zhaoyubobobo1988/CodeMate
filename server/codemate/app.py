@@ -76,7 +76,7 @@ def create_app(
             application.state.provider = ChatProvider(client)
             yield
 
-    application = FastAPI(title="CodeMate 笔试解题服务", version="0.1.2", lifespan=lifespan)
+    application = FastAPI(title="CodeMate 笔试解题服务", version="0.1.3", lifespan=lifespan)
     application.add_middleware(UploadLimit)
 
     @application.get("/health", response_model=HealthStatus)
