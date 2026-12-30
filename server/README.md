@@ -46,7 +46,12 @@ uv run --locked python -m uvicorn codemate.app:app --host 127.0.0.1 --port 8765
 | `solver_id` | 可选的本机解题模型配置 UUID。未指定时沿用当前输入模式的服务端配置。 |
 | `extractor_id` | 文本模式下可选的本机题干提取模型配置 UUID。未指定时沿用 `CODEMATE_EXTRACTOR`。 |
 
-Windows 桌面端和服务端应在同一用户下运行。服务端按 UUID 读取 `%LOCALAPPDATA%\CodeMate\settings.json` 的 `models_dpapi`，用当前用户的 Windows DPAPI 解密。模型地址、密钥、附加请求头和请求体由该本机配置提供。截图表单只传模型 ID。若指定的配置不可用，服务返回 422。`/health` 响应头 `X-CodeMate-Profiles: 1` 表示服务已支持此协议，响应体中的模型标志仅描述服务端默认配置。
+桌面端和服务端应在同一用户下运行。服务端按 UUID 读取当前用户保存的模型配置。
+
+- Windows 读取 `%LOCALAPPDATA%\CodeMate\settings.json` 的 `models_dpapi`，使用 Windows DPAPI 解密。
+- macOS 读取 `~/Library/Application Support/CodeMate/settings.json` 的 `models_keychain`，使用登录钥匙串中 CodeMate 的密钥解密。Mac 独立应用从该目录读取可选的 `.env`，源码版仍读取 `server/.env`。
+
+模型地址、密钥、附加请求头和请求体由该本机配置提供。截图表单只传模型 ID。若指定的配置不可用，服务返回 422。`/health` 响应头 `X-CodeMate-Profiles: 1` 表示服务已支持此协议，响应体中的模型标志仅描述服务端默认配置。
 
 ~~~powershell
 curl.exe -N http://127.0.0.1:8765/api/solutions -F "screenshots=@D:\path\to\question.png" -F "input_mode=image" -F "instructions=使用 Python"
@@ -68,7 +73,7 @@ curl.exe -N http://127.0.0.1:8765/api/solutions -F "screenshots=@D:\path\to\ques
 
 请求校验或配置错误在流开始前返回 HTTP 错误。模型或归档阶段失败时，流以 `error` 结束。
 
-归档位于 `data/codemate.sqlite3`。`GET /api/solutions` 列出记录，`GET /api/solutions/{id}` 获取完整解答，`GET /api/solutions/{id}/screenshots/{position}` 读取对应截图。截图序号从 1 开始。
+源码版默认归档位于 `data/codemate.sqlite3`。在 macOS 上，源码版和独立应用统一使用 `~/Library/Application Support/CodeMate/data/codemate.sqlite3`。可设置 `CODEMATE_DATA_DIR` 更改目录。归档包含未加密的原图和问答。`GET /api/solutions` 列出记录，`GET /api/solutions/{id}` 获取完整解答，`GET /api/solutions/{id}/screenshots/{position}` 读取对应截图。截图序号从 1 开始。
 
 ~~~powershell
 uv run --locked pytest

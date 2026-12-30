@@ -3,7 +3,7 @@ from base64 import b64encode
 
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
-from . import SERVER_DIR, SERVER_PYTHON
+from . import MAC_APP, SERVER_DIR, SERVER_PYTHON
 
 
 class CodexBridge(QObject):
@@ -16,7 +16,7 @@ class CodexBridge(QObject):
         self.process = QProcess(self)
         self.process.setWorkingDirectory(str(SERVER_DIR))
         self.process.setProgram(str(SERVER_PYTHON))
-        self.process.setArguments(["-u", "-m", "codemate.codex"])
+        self.process.setArguments(["--codex-bridge"] if MAC_APP else ["-u", "-m", "codemate.codex"])
         self.process.setStandardErrorFile(QProcess.nullDevice())
         self.process.readyReadStandardOutput.connect(self._read)
         self.process.errorOccurred.connect(self._failed)

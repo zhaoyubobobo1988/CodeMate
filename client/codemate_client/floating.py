@@ -1,6 +1,8 @@
 """Floating toolbar, panels and resize handles for the desktop client."""
+import sys
+
 from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QKeySequence, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from .controls import Brand, divider, icon
@@ -130,13 +132,17 @@ class FloatingPane(QWidget):
         self.summary.clicked.connect(owner.toggle_fold)
         line.addWidget(self.summary)
         self.icons = {}
-        self.options = self._button(line, "快捷设置与隐形模式",
+        self.options = self._button(line, "快捷设置",
                                     "M4 7h6m4 0h6M4 17h10m4 0h2M10 4v6h4V4zM14 14v6h4v-6z")
         self.options.setCheckable(True)
         self.more = self._button(line, "更多操作",
                                  "M4 12h.2M12 12h.2M20 12h.2M4 11v2m8-2v2m8-2v2")
         menu = QMenu(self.more)
         self.settings = menu.addAction("模型与快捷键设置", owner.open_settings)
+        if sys.platform == "darwin":
+            self.paste = menu.addAction("粘贴题图", owner.paste_image)
+            self.paste.setShortcut(QKeySequence.StandardKey.Paste)
+            self.more.addAction(self.paste)
         self.reset = menu.addAction("重新开始", owner.reset_button.click)
         self.more.setMenu(menu)
         self._button(line, "最小化", "M5 12h14").clicked.connect(owner.showMinimized)
@@ -178,7 +184,8 @@ class FloatingPane(QWidget):
             button.setIcon(icon(path, ink))
         if private:
             self.options.setIcon(icon("M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 12l3 3 5-6", ink))
-        self.options.setToolTip("隐形模式已开启 · 点击打开快捷设置" if private else "快捷设置与隐形模式")
+        label = "快捷设置" if sys.platform == "darwin" else "快捷设置与隐形模式"
+        self.options.setToolTip("隐形模式已开启 · 点击打开快捷设置" if private else label)
         self.up_icon = icon("m6 15 6-6 6 6", ink)
         self.down_icon = icon("m6 9 6 6 6-6", ink)
 

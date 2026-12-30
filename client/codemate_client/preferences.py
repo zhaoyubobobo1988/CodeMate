@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 from base64 import b64decode, b64encode
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -13,18 +14,44 @@ LANGUAGES = ("Python3", "JavaScript", "Java", "TypeScript", "C++", "C", "C#", "G
              "Rust", "PHP", "Swift", "Kotlin", "Dart", "Bash", "Ruby", "SQL", "R",
              "MATLAB", "Solidity", "CUDA", "Verilog", "SystemVerilog")
 THEMES = {"light": "半透明白", "dark": "深色", "transparent-black": "透明黑字", "transparent-white": "透明白字"}
+MODELS_FIELD = "models_keychain" if sys.platform == "darwin" else "models_dpapi"
 
 
 def settings_file() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Application Support/CodeMate/settings.json"
     return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CodeMate" / "settings.json"
 
 
+def _mac_cipher(*, create: bool):
+    # Keep only the random encryption key in Keychain. Transcripts can be large.
+    from cryptography.fernet import Fernet
+    from keyring.backends.macOS import Keyring
+    from keyring.errors import KeyringError
+
+    try:
+        store = Keyring()
+        key = store.get_password("CodeMate", "local-encryption-v1")
+        if not key:
+            if not create:
+                raise ValueError("未找到 CodeMate 加密密钥，请检查当前用户的登录钥匙串。")
+            key = Fernet.generate_key().decode("ascii")
+            store.set_password("CodeMate", "local-encryption-v1", key)
+        return Fernet(key)
+    except KeyringError as exc:
+        raise ValueError("无法访问 macOS 钥匙串，请解锁并允许 CodeMate 访问。") from exc
+
+
 def protect(models: dict) -> str:
+    data = json.dumps(models, ensure_ascii=False, allow_nan=False).encode()
+    if sys.platform == "darwin":
+        return _mac_cipher(create=True).encrypt(data).decode("ascii")
+    if sys.platform != "win32":
+        raise ValueError("当前系统不支持加密保存。")
     import pywintypes
     import win32crypt
 
     try:
-        data = json.dumps(models, ensure_ascii=False, allow_nan=False).encode()
         encrypted = win32crypt.CryptProtectData(data, "CodeMate", None, None, None, 1)
         return b64encode(encrypted).decode("ascii")
     except pywintypes.error as exc:
@@ -32,6 +59,15 @@ def protect(models: dict) -> str:
 
 
 def unprotect(encoded: str) -> dict:
+    if sys.platform == "darwin":
+        from cryptography.fernet import InvalidToken
+
+        try:
+            return json.loads(_mac_cipher(create=False).decrypt(encoded))
+        except InvalidToken as exc:
+            raise ValueError("无法解密 CodeMate 数据，请检查登录钥匙串和原始配置。") from exc
+    if sys.platform != "win32":
+        raise ValueError("当前系统不支持解密。")
     import pywintypes
     import win32crypt
 
@@ -113,7 +149,7 @@ class Preferences:
         # Older clients saved these independently of the programming language.
         raw.pop("ui_language", None)
         raw.pop("answer_language", None)
-        encoded = raw.pop("models_dpapi", "")
+        encoded = raw.pop(MODELS_FIELD, "")
         prefs = cls(**raw, models=unprotect(encoded) if encoded else {})
         keys = prefs.shortcuts
         if isinstance(keys, dict):
@@ -143,7 +179,7 @@ class Preferences:
         raw = asdict(self)
         models = raw.pop("models")
         if models:
-            raw["models_dpapi"] = protect(models)
+            raw[MODELS_FIELD] = protect(models)
         save_bytes(path, json.dumps(raw, indent=2, ensure_ascii=False).encode())
 
 

@@ -28,3 +28,4 @@ __pycache__/
 .vscode/
 Thumbs.db
 Desktop.ini
+.DS_Store

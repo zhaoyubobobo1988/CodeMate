@@ -177,7 +177,9 @@ class ModelDialog(QDialog):
         cancel.clicked.connect(self.reject)
         apply.clicked.connect(self.accept)
         footer = QHBoxLayout()
-        footer.addWidget(hint("密钥和参数由当前 Windows 账户加密保存。"), 1)
+        storage = ("密钥和参数在本机加密保存，加密密钥由 macOS 钥匙串保管。"
+                   if sys.platform == "darwin" else "密钥和参数由当前 Windows 账户加密保存。")
+        footer.addWidget(hint(storage), 1)
         footer.addWidget(cancel)
         footer.addWidget(apply)
         layout.addLayout(footer)
@@ -302,6 +304,12 @@ class SettingsDialog(QDialog):
         self.setObjectName("settings")
         self.resize(760, 660)
         self.setMinimumSize(620, 490)
+        if sys.platform == "darwin":
+            # The floating parent is usually near the menu bar. Center on its
+            # display instead of letting Qt center a tall dialog on the bar.
+            bounds = parent.screen().availableGeometry()
+            self.resize(min(760, bounds.width() - 32), min(660, bounds.height() - 64))
+            self.move(bounds.center() - self.rect().center())
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(12)
@@ -359,7 +367,7 @@ class SettingsDialog(QDialog):
         self.add_model.clicked.connect(lambda: self._edit_model(""))
         self.edit_model.clicked.connect(lambda: self._edit_model(self.solver.currentData()))
         self.remove_model.clicked.connect(self._remove_model)
-        self.add_model.setEnabled(sys.platform == "win32")
+        self.add_model.setEnabled(sys.platform in ("win32", "darwin"))
         form.addRow("", row(self.add_model, self.edit_model, self.remove_model))
         form.addRow(s("图片输入", "Image handling"), self.route)
         form.addRow(s("题干提取模型", "Extractor"), self.extractor)
@@ -553,9 +561,12 @@ class SettingsDialog(QDialog):
         self.global_move_keys = QCheckBox("全局移动窗口（仅悬浮条可见时）")
         self.global_move_keys.setChecked(d.global_move_keys)
         for option in (self.global_keys, self.global_extra_keys, self.global_move_keys):
-            option.setEnabled(sys.platform == "win32")
+            option.setEnabled(sys.platform in ("win32", "darwin"))
             layout.addWidget(option)
         layout.addWidget(hint("全局快捷键会占用浏览器等应用的同名组合键。最小化后只保留截图和恢复。"))
+        if sys.platform == "darwin":
+            layout.addWidget(hint("Ctrl 是 Control (⌃)，Cmd 是 Command (⌘)，Alt 是 Option (⌥)。"
+                                  "若与系统快捷键冲突，请更换组合。"))
         self.restore = QPushButton(s("恢复全部默认键位", "Reset all shortcuts"))
         self.restore.clicked.connect(self._restore_keys)
         layout.addWidget(self.restore, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -613,6 +624,9 @@ class SettingsDialog(QDialog):
         form.addRow("", reset)
         form.addRow("", hint(s("悬浮窗可拖动左右边框和底边调整大小。双击边框或调整对应滑杆可恢复按比例显示。缩放快捷键单独控制答案文字。",
                                "Size respects the display and minimum workspace. Zoom changes answer text.")))
+        if sys.platform == "darwin":
+            form.addRow("", hint("截图需要屏幕录制权限。也可以按 ⇧⌃⌘4 将选区复制到剪贴板，然后回到悬浮窗按 ⌘V 粘贴题图。"))
+            return
         self.protect = QCheckBox(s("键盘防护（仅 CodeMate 主窗口）", "Protect Ctrl keys in CodeMate only"))
         self.left = QCheckBox(s("左 Ctrl", "Left Ctrl"))
         self.right = QCheckBox(s("右 Ctrl", "Right Ctrl"))
@@ -651,8 +665,9 @@ class SettingsDialog(QDialog):
         d.global_keys = self.global_keys.isChecked()
         d.global_extra_keys = self.global_extra_keys.isChecked()
         d.global_move_keys = self.global_move_keys.isChecked()
-        d.protect_ctrl = self.protect.isChecked()
-        d.left_ctrl, d.right_ctrl = self.left.isChecked(), self.right.isChecked()
+        if sys.platform != "darwin":
+            d.protect_ctrl = self.protect.isChecked()
+            d.left_ctrl, d.right_ctrl = self.left.isChecked(), self.right.isChecked()
         try:
             d.form()
             self.parent().save_settings(d)

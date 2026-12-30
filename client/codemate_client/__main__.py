@@ -6,7 +6,7 @@ import sys
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
-from . import SERVER_DIR, SERVER_PYTHON
+from . import MAC_APP, SERVER_DIR, SERVER_PYTHON
 from .controls import app_icon
 from .preferences import settings_file
 from .transport import DEFAULT_SERVER_URL, SolveClient
@@ -35,10 +35,11 @@ def start_local_server(*, reuse=True):
                     probe.close()
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
+    args = (["--server", str(port)] if MAC_APP else
+            ["-m", "uvicorn", "codemate.app:app", "--host", "127.0.0.1", "--port", str(port)])
     worker = subprocess.Popen(
-        [SERVER_PYTHON, "-m", "uvicorn", "codemate.app:app",
-         "--host", "127.0.0.1", "--port", str(port)],
-        cwd=SERVER_DIR, creationflags=subprocess.CREATE_NO_WINDOW,
+        [SERVER_PYTHON, *args],
+        cwd=SERVER_DIR, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     return f"http://127.0.0.1:{port}", worker
@@ -46,11 +47,25 @@ def start_local_server(*, reuse=True):
 
 def main() -> int:
     packaged = "--app" in sys.argv
-    url, started = start_local_server(reuse=not packaged) if "--local-server" in sys.argv else (DEFAULT_SERVER_URL, None)
     app = QApplication(sys.argv)
     app.setApplicationName("CodeMate")
     app.setWindowIcon(app_icon())
     app.setStyle("Fusion")
+    url, started = start_local_server(reuse=not packaged) if "--local-server" in sys.argv else (DEFAULT_SERVER_URL, None)
+    try:
+        return run_window(app, url, started, packaged)
+    finally:
+        owned = packaged or sys.platform == "darwin" or url != DEFAULT_SERVER_URL
+        if started is not None and owned and started.poll() is None:
+            started.terminate()
+            try:
+                started.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                started.kill()
+                started.wait()
+
+
+def run_window(app, url, started, packaged):
     service = SolveClient(url, parent=app)
     window = MainWindow(service)
     window.show()
@@ -67,11 +82,7 @@ def main() -> int:
 
         timer.timeout.connect(check_started)
         timer.start(500)
-    result = app.exec()
-    if started is not None and (packaged or url != DEFAULT_SERVER_URL) and started.poll() is None:
-        started.terminate()
-        started.wait()
-    return result
+    return app.exec()
 
 
 if __name__ == "__main__":

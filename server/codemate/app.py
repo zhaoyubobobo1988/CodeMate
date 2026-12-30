@@ -125,7 +125,7 @@ def create_app(
             if needs_extraction and extractor_id:
                 extractor = await run_in_threadpool(local_profile, extractor_id)
         except ValueError:
-            raise HTTPException(422, "无法读取本机自定义模型，请在同一 Windows 用户下重新保存配置") from None
+            raise HTTPException(422, "无法读取本机自定义模型，请在同一系统用户下重新保存配置") from None
         route = [input_mode, str(solver_id), str(solver.base_url), solver.model]
         if input_mode == "text":
             route.append(str(extractor_id))

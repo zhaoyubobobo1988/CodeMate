@@ -17,6 +17,14 @@ WDA_EXCLUDEFROMCAPTURE = 0x11
 WDA_NONE = 0
 
 
+def mac_capture_access() -> bool:
+    # Only prompt in response to an explicit capture, never at startup.
+    graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    graphics.CGPreflightScreenCaptureAccess.restype = ctypes.c_bool
+    graphics.CGRequestScreenCaptureAccess.restype = ctypes.c_bool
+    return graphics.CGPreflightScreenCaptureAccess() or graphics.CGRequestScreenCaptureAccess()
+
+
 def supports_capture_exclusion() -> bool:
     return (sys.platform == "win32" and sys.getwindowsversion().build >= 19041
             and QGuiApplication.platformName() == "windows")
@@ -157,6 +165,12 @@ class ScreenCapture(QObject):
             from win32gui import GetForegroundWindow
 
             self._background = GetForegroundWindow() != int(self._owner.winId())
+        elif sys.platform == "darwin":
+            self._background = QGuiApplication.applicationState() != Qt.ApplicationState.ApplicationActive
+            if not mac_capture_access():
+                self.failed.emit("请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许 CodeMate"
+                                 "（源码版可能显示为终端或 Python），再重新打开应用。也可用 ⌘V 粘贴题图。")
+                return
         self.active_changed.emit(True)
         self._owner.hide()
         # Give the compositor time to remove the workspace before the capture.
@@ -177,7 +191,11 @@ class ScreenCapture(QObject):
         overlay = RegionOverlay(screen, image, self.english)
         self._overlay = overlay
         overlay.finished.connect(self._selection_finished)
-        overlay.showFullScreen()
+        if sys.platform == "darwin":
+            # A native full-screen transition would move the frozen selection to a new Space.
+            overlay.show()
+        else:
+            overlay.showFullScreen()
         overlay.raise_()
         overlay.activateWindow()
 
