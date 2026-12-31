@@ -1,8 +1,10 @@
 # <img src="client/codemate_client/codemate.svg" width="40" height="40" align="absmiddle" alt=""> CodeMate
 
-CodeMate 是一款 **Windows 编程练习助手**，支持本机 Codex、官方 API 和第三方 LLM 服务。截下题干和样例，在悬浮窗里看解题思路和带行号的代码。遇到没通过的用例，可以补上自己的代码截图，接着排查错误。
+CodeMate 是一款 **Windows 截图解题助手**，适合编程练习和模拟测评。截下题目，在悬浮窗里看选项解析、计算过程或带行号的代码。遇到没通过的用例，可以补上自己的代码截图，接着排查错误。
 
-**[下载 Windows 安装版](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/CodeMate-Setup-x64.exe)**　·　[下载便携版 ZIP](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/CodeMate-Windows-x64.zip)　·　[快速上手](#快速上手)　·　[客户端说明](client/README.md)
+**[一键接入本机 Codex](#一键接入本机-codex)**　沿用本机 Codex 的 ChatGPT 登录状态，无需填写 API Key。也支持官方 API 和第三方 LLM 服务。
+
+**[下载 Windows 安装版](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/CodeMate-Setup-x64.exe)**　·　[下载便携版 ZIP](https://github.com/zhaoyubobobo1988/CodeMate/releases/latest/download/CodeMate-Windows-x64.zip)　·　[支持的题型](#支持的题型)　·　[快速上手](#快速上手)　·　[客户端说明](client/README.md)
 
 ## 使用演示
 
@@ -14,6 +16,21 @@ https://github.com/user-attachments/assets/f3cb74ea-3ead-4c26-b92b-185ec8cf51a2
 
 [下载完整演示（MP4，1 分 47 秒）](https://github.com/zhaoyubobobo1988/CodeMate/releases/download/v0.1.2/mycodemate.mp4) · 录制使用开发版，界面与试用版略有不同。
 
+## 支持的题型
+
+直接截图即可，模型会按题型组织回答。一张图里有多道题时，尽量保留题号、完整题干和所有选项，方便逐题对照。
+
+| 题型 | 默认回答方式 |
+| --- | --- |
+| 单选、多选、不定项选择 | 先列题号和选项，再简述依据。多选题逐项核对，注意「不正确」「至少」等限定词。 |
+| 判断、填空、简答 | 先给结论，多处填空按顺序作答。 |
+| 算术与应用题 | 说明关键步骤，列出公式、计算结果和单位。 |
+| 程序阅读、代码填空 | 给出程序输出、指出编译问题，或补全指定位置。 |
+| SQL 编写 | 说明筛选、关联和汇总思路，按题目要求的数据库方言写出查询。 |
+| 编程实现 | 先讲思路，再给出完整程序或平台要求的类与函数，说明时间和空间复杂度。 |
+
+数字推理、逻辑判断或图表资料分析也可以截图练习。涉及图表时，请截全表头、坐标轴和单位，核对模型读出的数字。按 `Ctrl+D` 可补图或复核上次答案。
+
 ## 快速上手
 
 ### 1. 安装与启动
@@ -22,19 +39,28 @@ https://github.com/user-attachments/assets/f3cb74ea-3ead-4c26-b92b-185ec8cf51a2
 
 ### 2. 选择解题模型
 
-打开悬浮条的 **… → 模型与快捷键设置 → 解题模型**，任选一种方式，确认后保存。
+打开悬浮条的 **… → 模型与快捷键设置 → 解题模型**，任选一种来源。
 
-- **本机 Codex**　用自己的 ChatGPT 账号登录本机 Codex，再点「自动配置本机 Codex」，确认匹配的看图模型。
+#### 一键接入本机 Codex
+
+1. 在电脑上安装 Codex，并用自己的 ChatGPT 账号登录。已经登录可跳过这一步。
+2. 在 CodeMate 里选择「本机 Codex」，点 **「自动配置本机 Codex」**。CodeMate 会检查登录状态，优先匹配本机首选的看图模型。如果没有匹配项，会推荐当前账号可用的看图模型。
+3. 确认模型或手动改选，然后点「保存设置」。如果页面提示未登录，在 Codex 中完成登录后点「重新检测」。
+
+登录认证由 Codex 管理。题图和追问会发送给 OpenAI，使用当前账号的 Codex 额度。
+
+#### 使用官方 API 或第三方 LLM 服务
+
 - **官方 API**　点「添加官方 API」，选择 DeepSeek 官方或通义千问等厂商，填写自己的密钥并确认模型 ID。
 - **第三方 LLM 服务**　点「添加第三方服务」，填写平台的 OpenAI 兼容地址、密钥和模型 ID。通过阿里云百炼调用 DeepSeek 时选这一项。
 
 优先选能直接看图的模型。使用纯文字模型时，选「先提取题干，再发文字」，另外指定一个能看图的提取模型。详见[配置截图解题](client/README.md#配置截图解题)。
 
-题图和追问会按配置发送给所选模型服务，使用你自己的账号额度。本地会保留题图和解答，截图前请避开个人信息和密钥。
+配置完成后点「保存设置」。题图和追问会按配置发送给所选模型服务，使用你自己的账号额度。
 
-### 3. 截题、读代码、追问
+### 3. 截题、查看答案、追问
 
-点悬浮条上的滑杆图标，选好编程语言和截图模式，再按下方快捷键操作。
+点悬浮条上的滑杆图标，选择截图模式。做编程题时还可以指定编程语言。本地会保留题图和解答，截图前请避开个人信息和密钥。
 
 | 想做什么 | 默认快捷键 | 操作 |
 | --- | --- | --- |
